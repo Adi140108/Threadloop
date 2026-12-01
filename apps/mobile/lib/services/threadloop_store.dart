@@ -819,16 +819,23 @@ class ThreadLoopStore extends ChangeNotifier {
       return 'Firebase is not connected yet. Use Bypass below.';
     }
     try {
-      final googleUser = await GoogleSignIn().signIn();
-      if (googleUser == null) {
-        return 'Google sign-in cancelled.';
+      final UserCredential userCred;
+      if (kIsWeb) {
+        userCred = await FirebaseAuth.instance.signInWithPopup(
+          GoogleAuthProvider(),
+        );
+      } else {
+        final googleUser = await GoogleSignIn().signIn();
+        if (googleUser == null) {
+          return 'Google sign-in cancelled.';
+        }
+        final googleAuth = await googleUser.authentication;
+        final cred = GoogleAuthProvider.credential(
+          accessToken: googleAuth.accessToken,
+          idToken: googleAuth.idToken,
+        );
+        userCred = await FirebaseAuth.instance.signInWithCredential(cred);
       }
-      final googleAuth = await googleUser.authentication;
-      final cred = GoogleAuthProvider.credential(
-        accessToken: googleAuth.accessToken,
-        idToken: googleAuth.idToken,
-      );
-      final userCred = await FirebaseAuth.instance.signInWithCredential(cred);
       final user = userCred.user;
       if (user == null) return 'Google sign-in failed.';
       _userId = user.uid;
