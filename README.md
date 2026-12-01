@@ -32,7 +32,7 @@ ThreadLoop is a website plus a companion mobile app that:
 1. **Buys waste at a fair, transparent per-kg rate.** The manufacturer takes a photo, picks the fabric and enters a weight. The price is shown and locked before pickup.
 2. **Pools small lots by area.** Pickups in the same ~5 km area and category add up until they reach a recycler's minimum lot. Then one vehicle goes.
 3. **Verifies every pickup with a QR scan.** Our collector scans the unit's QR, re-weighs and checks the fabric on the spot. The final price uses the verified weight.
-4. **Delivers to verified recyclers** with free capacity, and sends wearable dead stock to **NGOs**.
+4. **Delivers to verified recyclers** with free capacity.
 5. **Sells the recycled products and yarn on our own shop.** Every product shows exactly which waste it came from, on a public trace page and a QR on the product tag.
 
 The shop is what makes this trustworthy: it proves the waste became a real product instead of being dumped again. It also gives the platform a revenue model (commission on product sales plus a margin on waste).
@@ -58,13 +58,12 @@ flowchart LR
     L --> B[Output batch<br/>yarn / fabric / product]
     B --> S[Shop<br/>traceable product]
     S --> U[Buyer scans tag<br/>→ trace page]
-    M -.->|dead stock| N[NGO donation]
     B -.->|recycled yarn| M
 ```
 
 | # | Step | What happens |
 |---|---|---|
-| 1 | **Sell waste** | The manufacturer uploads 1–3 photos. Gemini says only *sorted* or *mixed*. The manufacturer picks the fabric type and enters kg. The server computes the price and locks the rate. A QR is issued. |
+| 1 | **Sell waste** | The manufacturer picks the fabric type, sorting category, and enters kg. The app computes the estimated price at the current rate and issues a pickup QR. |
 | 2 | **Pool** | The pickup joins the open pool for its area and category. When the pool reaches the minimum lot of a matching recycler with free capacity, it becomes **ready**. |
 | 3 | **Dispatch** | Admin assigns a recycler and a collector. OSRM orders the stops. |
 | 4 | **Verify** | The collector scans the QR, re-weighs, and confirms the fabric and sorting. Final price = verified kg × locked rate. The payout is recorded. |
@@ -78,13 +77,11 @@ flowchart LR
 
 | Category | When | ₹ / kg |
 |---|---|---|
-| Unsorted | Gemini says mixed, **or** confidence < 0.6, **or** fabric is "Other" | 22 |
-| Sorted, natural | Sorted **and** cotton or viscose | 40 |
-| Sorted, synthetic | Sorted **and** polyester or cotton-poly | 25 |
+| Unsorted | Mixed / unsorted fabric, **or** fabric is "Other" | 12 |
+| Sorted, natural | Sorted **and** cotton or viscose | 30 |
+| Sorted, synthetic | Sorted **and** polyester or cotton-poly | 22 |
 
 The rate is locked at booking. A collector can downgrade *sorted → unsorted* but never upgrade without admin. All money is stored as integer paise.
-
-> **Why Gemini doesn't identify the fabric:** published tests show fabric is the hardest attribute for vision models (Gemini 2.0 Flash: 34–63% F1, arXiv 2507.09950), and our own phone-camera tests reached only 22–30%. So the manufacturer selects the fabric and the collector verifies it. A handheld NIR fabric scanner is on the roadmap.
 
 ---
 
@@ -92,14 +89,13 @@ The rate is locked at booking. A collector can downgrade *sorted → unsorted* b
 
 | Role | Who | What they do |
 |---|---|---|
-| **Manufacturer** | Garment units, stitching units, tailors | Sell waste, book pickups, show the QR, track earnings, donate dead stock, optionally sell products made with recycled yarn |
-| **Recycler** | Textile recycling and spinning units | Set materials, capacity and minimum lot; accept pools; gate-scan lots; record batches; list products; see mass balance |
-| **NGO** | Charitable organisations | Register clothing needs, accept donations, confirm receipt |
+| **Manufacturer** | Garment units, stitching units, tailors | Sell waste, book pickups, show the QR, track earnings, optionally sell products made with recycled yarn |
+| **Recycler** | Textile recycling and spinning units | Set materials, capacity and minimum lot; accept pools; receive lots; record output batches; generate batch QR; list products |
 | **Buyer** | Shoppers, brands, garment units buying yarn | Browse, cart, checkout, order history, trace products |
-| **Collector** | Our field staff | See the assigned route, scan QR codes, verify kg and fabric, close pickups |
-| **Admin** | Us | Verify users, set rates, manage pools and dispatch, approve products, see orders, audits and reports |
+| **Collector** | Our field staff | See distance-sorted stops, scan QR codes, verify kg and fabric, approve payment & collect, deliver to factory & collect output batches |
+| **Admin** | Us | Verify recycler licenses (in-app PDF), edit rates, manage pools and collectors, approve products, see orders and notifications |
 
-Recyclers and NGOs are approved by admin after document checks (pollution-control consent, GST, optional GRS certificate).
+Recyclers are approved by admin after document checks (pollution-control license PDF, bank details).
 
 ---
 
@@ -121,7 +117,6 @@ Recyclers and NGOs are approved by admin after document checks (pollution-contro
 | Auth | Firebase Auth (email + Google) |
 | Images | **Cloudinary** (signed uploads) |
 | Documents & PDFs | **Backblaze B2** + native Android `PdfRenderer` / Web in-app preview |
-| Vision | **Gemini API** (`@google/genai`), sorted vs mixed only |
 | Maps & routing | **OpenStreetMap** (`flutter_map`) + **OSRM** + Google Maps directions |
 | Payments | **Razorpay** (test mode) with signature verification |
 | QR | `qr_flutter` / `qrcode` (generate), `mobile_scanner` (Flutter) |
@@ -136,7 +131,7 @@ Threadloop/
 │   ├── mobile/                  # Flutter app (Android + Flutter Web on Firebase Hosting)
 │   │   ├── lib/
 │   │   │   ├── core/            # Theme & ThreadLoopColors (DESIGN.md tokens)
-│   │   │   ├── features/        # manufacturer, recycler, collector, ngo, admin, auth
+│   │   │   ├── features/        # manufacturer, recycler, collector, admin, auth
 │   │   │   ├── models/          # PickupItem, PoolItem, RecyclerLot, OutputBatch, etc.
 │   │   │   ├── services/        # ThreadLoopStore, BackblazeService, web-safe file_helper
 │   │   │   └── widgets/         # ShopTab, PickupMap, DesignComponents
@@ -187,7 +182,6 @@ Client-safe values start with `NEXT_PUBLIC_`. **Never commit `.env.local`.**
 | Firebase (client) | `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_APP_ID`, `NEXT_PUBLIC_FIREBASE_VAPID_KEY` |
 | Firebase (server) | `FIREBASE_SERVICE_ACCOUNT_JSON` |
 | Phone OTP | `OTP_PROVIDER_API_KEY`, `OTP_PROVIDER_BASE_URL`, `OTP_DEV_BYPASS` |
-| Gemini | `GEMINI_API_KEY`, `GEMINI_MODEL` |
 | Cloudinary | `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` |
 | Backblaze B2 | `B2_KEY_ID`, `B2_APP_KEY`, `B2_BUCKET`, `B2_REGION`, `B2_ENDPOINT` |
 | Razorpay | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `NEXT_PUBLIC_RAZORPAY_KEY_ID` |
@@ -198,7 +192,7 @@ Client-safe values start with `NEXT_PUBLIC_`. **Never commit `.env.local`.**
 
 ## Demo (3 minutes)
 
-The seed script loads 1 admin, 1 collector, 3 manufacturers in the same area, 1 approved recycler (minimum lot 100 kg), 1 NGO, rates, fabric types, and one product with a full trace.
+The seed script loads 1 admin, 1 collector, 3 manufacturers in the same area, 1 approved recycler (minimum lot 100 kg), rates, fabric types, and one product with a full trace.
 
 1. **Manufacturer A** books 40 kg of mixed cotton cut pieces → **₹880** at ₹22/kg.
 2. **B and C** book 35 kg each → the pool reaches **110 kg** → **ready**.
@@ -213,8 +207,8 @@ The seed script loads 1 admin, 1 collector, 3 manufacturers in the same area, 1 
 
 | Phase | Scope | Done when |
 |---|---|---|
-| **P0 · core loop** | Auth and roles · rates and fabric seeds · pickup wizard with Gemini scan, price and QR · pooling · admin assign · collector QR verify · recycler gate scan → lot · batch · product listing + approval · shop list/detail with trace card · `/trace` page | The seeded demo runs end to end with correct prices and a trace page showing the right total kg. Unauthorised role calls return 403. |
-| **P1 · commerce & trust** | Cart + Razorpay checkout + webhook · orders · payouts ledger · mass balance + green score + cron · donations + NGO + receipt PDF · push notifications · yarn wholesale · Flutter app · `/impact` page | A test payment marks an order paid exactly once. A mass-balance flag appears for > 20% unexplained loss. A donation receipt downloads from B2. |
+| **P0 · core loop** | Auth and roles · rates and fabric seeds · pickup booking, price and QR · pooling · admin assign · collector QR verify · recycler gate scan → lot · batch · product listing + approval · shop list/detail with trace card · `/trace` page | The seeded demo runs end to end with correct prices and a trace page showing the right total kg. Unauthorised role calls return 403. |
+| **P1 · commerce & trust** | Cart + Razorpay checkout + webhook · orders · payouts ledger · mass balance + green score · push notifications · yarn wholesale · Flutter mobile & web app · `/impact` page | A test payment marks an order paid exactly once. A mass-balance flag appears for > 20% unexplained loss. |
 | **P2 · later** | Multilingual UI (Tamil, Hindi) · handheld NIR fabric scanner · CSR/ESG reports · split payouts · shipping integration · reviews · offline capture | — |
 
 ---
@@ -225,7 +219,7 @@ Every impact claim maps to a number the app computes, so it is measured, not ass
 
 | SDG target | How ThreadLoop helps | Metric in the app |
 |---|---|---|
-| **12.5** Reduce waste through recycling and reuse | Collects kilo-level waste that is otherwise burnt or dumped; dead stock goes to NGOs | `kgCollected`, `kgRecycled`, recycling rate, `kgReused` |
+| **12.5** Reduce waste through recycling and reuse | Collects kilo-level waste that is otherwise burnt or dumped | `kgCollected`, `kgRecycled`, recycling rate |
 | **12.2** Efficient use of natural resources | Recycled fibre and yarn replace new fibre | `kgRecycledFibreSold` |
 | **11.6** Reduce cities' environmental impact (air quality, waste) | Moves waste out of open burning into a tracked chain | `kgDivertedFromBurningDumping` |
 | **8.4** Resource efficiency | Pooling cuts transport per kg | `truckKmSaved`, `kgPerTrip` |
@@ -250,7 +244,6 @@ ThreadLoop spans two markets: moving waste from generators to recyclers, and sel
 | QR-verified weighing at pickup | — | — | — | — | — | ✓ |
 | Recycler capacity / minimum matching | — | ✓ | ✓ | ✓ | — | ✓ |
 | Digital traceability of waste | — | Partly | ✓ | ✓ | — | ✓ |
-| Dead stock → NGO lane | — | — | — | — | — | ✓ |
 | Consumer shop for recycled products | — | — | — | Partly | ✓ | ✓ |
 | Product page traces back to the waste | — | — | Partly | — | — | ✓ |
 
