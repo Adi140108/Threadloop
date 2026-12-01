@@ -3,7 +3,6 @@ import '../../core/theme/app_theme.dart';
 import '../../models/threadloop_models.dart';
 import '../../services/threadloop_store.dart';
 import '../../widgets/design_components.dart';
-import '../../widgets/shop_tab.dart';
 
 class NgoHomeScreen extends StatefulWidget {
   const NgoHomeScreen({super.key});
@@ -57,7 +56,6 @@ class _NgoHomeScreenState extends State<NgoHomeScreen> {
             children: const [
               _OffersTab(),
               _NgoNeedsTab(),
-              ShopTab(),
             ],
           ),
           bottomNavigationBar: NavigationBar(
@@ -77,12 +75,6 @@ class _NgoHomeScreenState extends State<NgoHomeScreen> {
                 selectedIcon:
                     Icon(Icons.tune, color: ThreadLoopColors.green700),
                 label: 'Clothing Needs',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.storefront_outlined),
-                selectedIcon:
-                    Icon(Icons.storefront, color: ThreadLoopColors.green700),
-                label: 'Shop',
               ),
             ],
           ),

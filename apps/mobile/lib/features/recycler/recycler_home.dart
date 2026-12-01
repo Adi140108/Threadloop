@@ -6,7 +6,6 @@ import '../../models/threadloop_models.dart';
 import '../../services/backblaze_service.dart';
 import '../../services/threadloop_store.dart';
 import '../../widgets/design_components.dart';
-import '../../widgets/shop_tab.dart';
 
 class RecyclerHomeScreen extends StatefulWidget {
   const RecyclerHomeScreen({super.key});
@@ -60,7 +59,6 @@ class _RecyclerHomeScreenState extends State<RecyclerHomeScreen> {
             children: [
               _PoolsAndGateTab(),
               _BatchesTab(),
-              const ShopTab(),
               _RecyclerProfileTab(),
             ],
           ),
@@ -81,12 +79,6 @@ class _RecyclerHomeScreenState extends State<RecyclerHomeScreen> {
                 selectedIcon: Icon(Icons.precision_manufacturing,
                     color: ThreadLoopColors.green700),
                 label: 'Batches',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.storefront_outlined),
-                selectedIcon:
-                    Icon(Icons.storefront, color: ThreadLoopColors.green700),
-                label: 'Shop',
               ),
               NavigationDestination(
                 icon: Icon(Icons.person_outline),

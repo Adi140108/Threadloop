@@ -7,7 +7,6 @@ import '../../core/theme/app_theme.dart';
 import '../../models/threadloop_models.dart';
 import '../../services/threadloop_store.dart';
 import '../../widgets/design_components.dart';
-import '../../widgets/shop_tab.dart';
 
 class ManufacturerHomeScreen extends StatefulWidget {
   const ManufacturerHomeScreen({super.key});
@@ -63,7 +62,6 @@ class _ManufacturerHomeScreenState extends State<ManufacturerHomeScreen> {
             children: [
               _MyPickupsTab(onNewPickup: () => setState(() => _tabIndex = 1)),
               _SellWasteTab(onBooked: () => setState(() => _tabIndex = 0)),
-              const ShopTab(),
               const _ProfileTab(),
             ],
           ),
@@ -84,12 +82,6 @@ class _ManufacturerHomeScreenState extends State<ManufacturerHomeScreen> {
                 selectedIcon:
                     Icon(Icons.add_circle, color: ThreadLoopColors.green700),
                 label: 'Sell Waste',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.storefront_outlined),
-                selectedIcon:
-                    Icon(Icons.storefront, color: ThreadLoopColors.green700),
-                label: 'Shop',
               ),
               NavigationDestination(
                 icon: Icon(Icons.person_outline),
