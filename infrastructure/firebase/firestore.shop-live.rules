@@ -1,0 +1,51 @@
+rules_version = '2';
+
+// SHARED PROJECT (threadloop-mys): other apps and websites use this database too.
+//
+// Block 1 keeps the behaviour the project set on 1 Dec 2026 (open read/write until 31 Dec 2029)
+// for every collection that does NOT belong to the ThreadLoop shop. Do not tighten or remove it
+// without the people who own those apps.
+//
+// Block 2 is the shop: all its collections start with "tlshop_" and are locked down. Every write
+// that matters (prices, stock, orders) goes through the shop's server (Admin SDK), which bypasses rules.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Block 1: other apps (unchanged behaviour) ----------
+    match /{path=**}/{coll}/{docId} {
+      allow read, write: if request.time < timestamp.date(2029, 12, 31) && !coll.matches('tlshop_.*');
+    }
+
+    // ---------- Block 2: ThreadLoop shop ----------
+    function signedIn() { return request.auth != null; }
+    function isShopAdmin() { return signedIn() && request.auth.token.get('tlShopAdmin', false) == true; }
+
+    match /tlshop_products/{id} {
+      allow read: if isShopAdmin() || resource.data.status == 'live';
+      allow write: if false;
+    }
+    // Batch IDs live here, so customers can never see them.
+    match /tlshop_productPrivate/{id} {
+      allow read: if isShopAdmin();
+      allow write: if false;
+    }
+    match /tlshop_orders/{id} {
+      allow read: if isShopAdmin() || (signedIn() && resource.data.buyerId == request.auth.uid);
+      allow write: if false;
+    }
+    match /tlshop_carts/{uid} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['items', 'updatedAt']);
+    }
+    match /tlshop_settings/{id} {
+      allow read: if isShopAdmin();
+      allow write: if false;
+    }
+    match /tlshop_audit/{id} {
+      allow read: if isShopAdmin();
+      allow write: if false;
+    }
+  }
+}

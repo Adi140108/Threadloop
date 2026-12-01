@@ -1,0 +1,24 @@
+# Only the website is uploaded to Vercel.
+/apps/mobile
+/apps/web/scripts
+/functions
+/hosting
+/docs
+/_archive
+/scripts
+/infrastructure
+/.claude
+/.git
+/firebase.json
+/.firebaserc
+firebase-debug.log
+/*.png
+/*.md
+# Keys and local settings never leave this computer.
+**/service-account*.json
+**/.env
+**/.env.*
+**/node_modules
+**/.next
+**/.vercel
+**/*.tsbuildinfo

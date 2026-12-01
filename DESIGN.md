@@ -8,13 +8,13 @@
 - **More colour, with meaning.** Each fabric type now has its own dye colour, so the same colour follows a fabric from photo to pickup to pool to product.
 - **Real backgrounds.** Pages are built from full-width bands: deep forest, mint, greige and white, instead of one plain white page.
 - **A display face with character.** Archivo Expanded for headlines; Geist and Geist Mono stay for UI and numbers.
-- **A signature motion:** dye-coloured threads that drift across the hero and react to the pointer.
+- **A signature motion:** a closed loop in the hero (cut pieces → yarn → fabric → products) that can be tapped and dragged.
 
 ---
 
 ## 1. Direction
 
-**One line:** a Tiruppur mill floor, cleaned up. Deep green walls, white tables, coloured yarn cones, and numbers you can trust.
+**One line:** a textile mill floor, cleaned up. Deep green walls, white tables, coloured yarn cones, and numbers you can trust.
 
 ThreadLoop has two audiences. Garment units want to know *how much they'll get*. Shoppers want to know *where the product came from*. Both are answered with numbers, and the colour tells you *which fabric* you're looking at.
 
@@ -64,7 +64,7 @@ ThreadLoop has two audiences. Garment units want to know *how much they'll get*.
 
 ### 2.2 Dye colours: one per fabric
 
-These come from the dyed yarn cones in Tiruppur mills. They are used **only** to mean a fabric type, everywhere: choice chips, pool segments, fabric-mix bars, chart series, map pins and product filters.
+These come from the dyed yarn cones in textile mills. They are used **only** to mean a fabric type, everywhere: choice chips, pool segments, fabric-mix bars, chart series, map pins and product filters.
 
 | Fabric | Dye | Fill | Text (on tint) | Tint |
 |---|---|---|---|---|
@@ -169,11 +169,11 @@ Dashboards use Geist for titles (no Archivo). The expanded face is for the publi
 | `quick` | 120 ms ease-out | Hover, press |
 | `move` | 220 ms `cubic-bezier(.2,.7,.2,1)` | Wizard steps, sheets, expanding trace rows |
 | `fill` | 500 ms same curve | Pool segments, bars growing, numbers rolling |
-| `drift` | continuous, ~12 s cycle | Hero threads only |
+| `loop` | 900 ms move every 3.6 s | Hero closed loop only |
 
-- **Hero threads:** five dye-coloured threads drift across the forest hero and bend gently towards the pointer. Hovering a fabric in the legend brightens its thread and dims the others. This is the one "wow" moment, so don't add others.
+- **Hero closed loop:** a needle travels round a twisted thread through four stations (cut pieces, yarn, fabric, products). Hover or tap a station, or drag the needle. It always wears all the fabric dyes together. This is the home page's one "wow" moment, so don't add others.
 - Numbers **roll** to new values. Chart bars **grow** in on first view.
-- `prefers-reduced-motion`: threads are drawn still, numbers swap instantly.
+- `prefers-reduced-motion`: the loop stays still until tapped, numbers swap instantly.
 
 **Icons:** Lucide, 1.5 px stroke, 20 px, always with a text label in navigation.
 
@@ -249,7 +249,7 @@ OSM at 60% saturation. Pickup pins use the fabric dye. Pools are circles sized b
 
 | Surface | Bands | Feel |
 |---|---|---|
-| **Home** | Forest hero (threads) → white "how it works" → mint shop picks → greige impact → forest footer | Rich, story-led |
+| **Home** | Forest hero (closed loop) → white "how it works" → mint shop picks → greige impact → forest footer | Rich, story-led |
 | **Shop list / product** | White top bar → mint listing band (knit) → white product detail → mint trace band | Calm, colourful products, proof up front |
 | **Trace page** | Mint, full page | One clear story |
 | **Sell waste / Recyclers / NGOs** | Forest hero with yarn cones and rates → white explainer → greige FAQ | Inviting, numbers-first |
@@ -286,7 +286,7 @@ Plain, specific, friendly. Numbers before adjectives. Buttons say exactly what h
 - Fabric is never shown by colour alone: every dye segment, pin and chart series has a label or legend.
 - Targets ≥ 44 px (56 on field screens). A visible focus ring in the band's action colour.
 - Wizards and live prices announce politely. Errors are tied with `aria-describedby`.
-- `prefers-reduced-motion`: still threads, no rolling or growing.
+- `prefers-reduced-motion`: still loop, no rolling or growing.
 - Charts have a text summary ("Cotton was 46% of the 412 kg collected this week").
 
 ---

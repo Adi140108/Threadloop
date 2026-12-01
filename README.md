@@ -19,11 +19,11 @@ Team **Merge_chaos** · Team ID `26NGB20074` · Next Gen Build-a-thon
 
 ## The problem
 
-Small garment units, stitching units and tailors in Tiruppur produce textile waste every day: cut pieces, clips, defective pieces and unsold dead stock. Each unit makes **kilos, not tonnes**.
+Small garment units, stitching units and tailors produce textile waste every day: cut pieces, clips, defective pieces and unsold dead stock. Each unit makes **kilos, not tonnes**.
 
 Recyclers only buy sorted material in bulk minimum quantities, and one trip for 30–50 kg costs more than the waste is worth. So the waste gets **burnt, dumped with garbage or given away free**, with no weighing, no payment and no record.
 
-On our field visit to a garment unit in T.N.K Puram, Tiruppur (28 Nov 2026), we saw exactly this: dead stock, multi-colour cut pieces mixed with plastic and cardboard, and waste blocking storage. It was being dumped, burnt or given away.
+On our field visit to a garment unit (28 Nov 2026), we saw exactly this: dead stock, multi-colour cut pieces mixed with plastic and cardboard, and waste blocking storage. It was being dumped, burnt or given away.
 
 ## Our solution
 
@@ -292,4 +292,4 @@ The design system lives in **[DESIGN.md](DESIGN.md)**:
 
 **Merge_chaos** · Team ID `26NGB20074` · Next Gen Build-a-thon, 2026
 
-Built in Tiruppur, for Tiruppur's small garment units.
+Built for small garment units.
