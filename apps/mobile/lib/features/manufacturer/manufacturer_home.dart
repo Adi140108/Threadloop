@@ -105,6 +105,7 @@ class _MyPickupsTab extends StatelessWidget {
         PickupStatus.booked => StatusTone.idle,
         PickupStatus.pooled => StatusTone.progress,
         PickupStatus.dispatched => StatusTone.ok,
+        PickupStatus.collected => StatusTone.ok,
         PickupStatus.rejected => StatusTone.problem,
         PickupStatus.cancelled => StatusTone.idle,
       };
@@ -320,7 +321,8 @@ class _MyPickupsTab extends StatelessWidget {
                         ),
                       ],
                       if (p.status == PickupStatus.pooled ||
-                          p.status == PickupStatus.dispatched) ...[
+                          p.status == PickupStatus.dispatched ||
+                          p.status == PickupStatus.collected) ...[
                         const SizedBox(height: 10),
                         _CollectorContactBar(
                           name: p.collectorName ?? 'Karthik M.',
