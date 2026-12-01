@@ -270,9 +270,12 @@ class OutputBatch {
     required this.rejectKg,
     required this.rejectDestination,
     required this.createdAt,
+    String? qrToken,
     this.quantityUnit = 'kg',
+    this.verified = false,
+    this.paymentApproved = false,
     this.collected = false,
-  });
+  }) : qrToken = qrToken ?? 'TL-$outputBatchNumber';
 
   final String id;
   final String inputBatchNumber;
@@ -283,6 +286,9 @@ class OutputBatch {
   final String outputType; // yarn | fabric | product
   final double outputKg;
   final String quantityUnit; // kg | qty
+  final String qrToken;
+  bool verified;
+  bool paymentApproved;
   bool collected;
   final double rejectKg;
   final String rejectDestination;

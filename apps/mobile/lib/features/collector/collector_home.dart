@@ -24,6 +24,41 @@ class CollectorHomeScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _openFactoryDirections(BuildContext context) async {
+    final store = ThreadLoopStore.instance;
+    final dest = Uri.encodeComponent(store.recyclerFactoryAddress);
+    final uri = Uri.parse(
+      'https://www.google.com/maps/dir/?api=1&destination=$dest',
+    );
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content:
+                Text('Could not open maps for ${store.recyclerFactoryAddress}')),
+      );
+    }
+  }
+
+  Future<void> _scanOutputBatchQr(BuildContext context) async {
+    final batch = await Navigator.of(context).push<OutputBatch>(
+      MaterialPageRoute<OutputBatch>(
+        builder: (_) => const _OutputBatchQrScannerPage(),
+      ),
+    );
+    if (batch == null || !context.mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: ThreadLoopColors.paper,
+      shape: const RoundedRectangleBorder(
+        borderRadius:
+            BorderRadius.vertical(top: Radius.circular(ThreadLoopRadii.lg)),
+      ),
+      builder: (_) => _VerifyOutputBatchSheet(batch: batch),
+    );
+  }
+
   Future<void> _scanAndVerify(BuildContext context, PickupItem pickup) async {
     final scanned = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
@@ -59,6 +94,14 @@ class CollectorHomeScreen extends StatelessWidget {
           ..sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
 
         final totalKm = stops.fold<double>(0, (s, p) => s + p.distanceKm);
+        final allStopsCollected = stops.isNotEmpty &&
+            stops.every((p) => p.status == PickupStatus.collected);
+        final hasPendingDelivery =
+            store.pools.any((p) => p.status != PoolStatus.delivered);
+        final hasDeliveredPool =
+            store.pools.any((p) => p.status == PoolStatus.delivered);
+        final uncollectedBatches =
+            store.batches.where((b) => !b.collected).toList();
 
         return Scaffold(
           backgroundColor: ThreadLoopColors.paper,
@@ -171,6 +214,25 @@ class CollectorHomeScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
+              if (allStopsCollected && hasPendingDelivery) ...[
+                _DeliverToFactoryCard(
+                  factoryName: store.recyclerFactoryName,
+                  factoryAddress: store.recyclerFactoryAddress,
+                  factoryPhone: store.recyclerFactoryPhone,
+                  onDirections: () => _openFactoryDirections(context),
+                ),
+                const SizedBox(height: 16),
+              ] else if (allStopsCollected && hasDeliveredPool) ...[
+                _CollectOutputProductCard(
+                  factoryName: store.recyclerFactoryName,
+                  factoryAddress: store.recyclerFactoryAddress,
+                  pendingBatchCount: uncollectedBatches.length,
+                  onScanOutputQr: uncollectedBatches.isNotEmpty
+                      ? () => _scanOutputBatchQr(context)
+                      : null,
+                ),
+                const SizedBox(height: 16),
+              ],
               const Text(
                 'Pickup Stops (nearest first)',
                 style: TextStyle(
@@ -790,6 +852,565 @@ class _VerifyPickupSheetState extends State<_VerifyPickupSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _DeliverToFactoryCard extends StatelessWidget {
+  const _DeliverToFactoryCard({
+    required this.factoryName,
+    required this.factoryAddress,
+    required this.factoryPhone,
+    required this.onDirections,
+  });
+
+  final String factoryName;
+  final String factoryAddress;
+  final String factoryPhone;
+  final VoidCallback onDirections;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: ThreadLoopColors.mint50,
+        borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+        border: Border.all(color: ThreadLoopColors.green700, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Deliver to Recycling Factory',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: ThreadLoopColors.forest900,
+                ),
+              ),
+              StatusChip(
+                label: 'Ready for Dropoff',
+                tone: StatusTone.attention,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            factoryName,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: ThreadLoopColors.ink,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            factoryAddress,
+            style: const TextStyle(color: ThreadLoopColors.muted, fontSize: 13),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Phone: $factoryPhone',
+            style: const TextStyle(
+              fontFamily: 'monospace',
+              color: ThreadLoopColors.ink,
+              fontSize: 12,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: ThreadLoopColors.white,
+              borderRadius: BorderRadius.circular(ThreadLoopRadii.sm),
+              border: Border.all(color: ThreadLoopColors.line),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.hourglass_top_rounded,
+                    size: 16, color: ThreadLoopColors.muted),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Waiting for Recycler to Receive Lot',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: ThreadLoopColors.muted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: FilledButton.icon(
+              onPressed: onDirections,
+              icon: const Icon(Icons.directions_outlined),
+              label: const Text('Directions to Factory'),
+              style: FilledButton.styleFrom(
+                backgroundColor: ThreadLoopColors.green700,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(ThreadLoopRadii.sm),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CollectOutputProductCard extends StatelessWidget {
+  const _CollectOutputProductCard({
+    required this.factoryName,
+    required this.factoryAddress,
+    required this.pendingBatchCount,
+    required this.onScanOutputQr,
+  });
+
+  final String factoryName;
+  final String factoryAddress;
+  final int pendingBatchCount;
+  final VoidCallback? onScanOutputQr;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: ThreadLoopColors.white,
+        borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+        border: Border.all(color: ThreadLoopColors.green700, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Expanded(
+                child: Text(
+                  'Collect Output Product',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: ThreadLoopColors.forest900,
+                  ),
+                ),
+              ),
+              StatusChip(
+                label: pendingBatchCount > 0
+                    ? '$pendingBatchCount batch ready'
+                    : 'All collected',
+                tone: pendingBatchCount > 0
+                    ? StatusTone.attention
+                    : StatusTone.ok,
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '$factoryName · $factoryAddress',
+            style: const TextStyle(color: ThreadLoopColors.muted, fontSize: 13),
+          ),
+          const SizedBox(height: 10),
+          if (pendingBatchCount > 0) ...[
+            const Text(
+              'Lot received by Recycler. Scan the Recycler output batch QR to verify, approve payment, and collect back the output product.',
+              style: TextStyle(fontSize: 12, color: ThreadLoopColors.ink),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: FilledButton.icon(
+                onPressed: onScanOutputQr,
+                icon: const Icon(Icons.qr_code_scanner_outlined),
+                label: const Text('Scan Output Batch QR'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: ThreadLoopColors.green700,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(ThreadLoopRadii.sm),
+                  ),
+                ),
+              ),
+            ),
+          ] else
+            const Text(
+              'All output batches collected. Waiting for Admin to assign a new pool.',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: ThreadLoopColors.green700,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OutputBatchQrScannerPage extends StatefulWidget {
+  const _OutputBatchQrScannerPage();
+
+  @override
+  State<_OutputBatchQrScannerPage> createState() =>
+      _OutputBatchQrScannerPageState();
+}
+
+class _OutputBatchQrScannerPageState extends State<_OutputBatchQrScannerPage> {
+  final MobileScannerController _controller = MobileScannerController();
+  bool _handled = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _handleCode(String raw) {
+    if (_handled) return;
+    final trimmed = raw.trim();
+    final batches =
+        ThreadLoopStore.instance.batches.where((b) => !b.collected).toList();
+    OutputBatch? match;
+    for (final b in batches) {
+      if (trimmed == b.qrToken ||
+          trimmed == b.outputBatchNumber ||
+          trimmed.contains(b.outputBatchNumber)) {
+        match = b;
+        break;
+      }
+    }
+    if (match != null) {
+      _handled = true;
+      Navigator.of(context).pop(match);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No pending output batch found for "$trimmed"')),
+      );
+    }
+  }
+
+  Future<void> _enterCodeManually() async {
+    final batches =
+        ThreadLoopStore.instance.batches.where((b) => !b.collected).toList();
+    final ctrl = TextEditingController(
+      text: batches.isNotEmpty ? batches.first.qrToken : '',
+    );
+    final entered = await showDialog<String>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        title: const Text('Enter Output Batch QR'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            labelText: 'Output Batch QR token',
+            hintText: 'TL-OUT-BAT-...',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dCtx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dCtx).pop(ctrl.text),
+            style: FilledButton.styleFrom(
+                backgroundColor: ThreadLoopColors.green700),
+            child: const Text('Verify'),
+          ),
+        ],
+      ),
+    );
+    if (entered != null && entered.trim().isNotEmpty && mounted) {
+      _handleCode(entered);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: ThreadLoopColors.forest900,
+        foregroundColor: ThreadLoopColors.white,
+        title: const Text('Scan Output Batch QR'),
+      ),
+      body: Stack(
+        children: [
+          MobileScanner(
+            controller: _controller,
+            onDetect: (capture) {
+              for (final barcode in capture.barcodes) {
+                final val = barcode.rawValue;
+                if (val != null && val.isNotEmpty) {
+                  _handleCode(val);
+                  break;
+                }
+              }
+            },
+          ),
+          Center(
+            child: Container(
+              width: 240,
+              height: 240,
+              decoration: BoxDecoration(
+                border: Border.all(color: ThreadLoopColors.mint300, width: 3),
+                borderRadius: BorderRadius.circular(18),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 20,
+            right: 20,
+            bottom: 32,
+            child: Column(
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withOpacity(0.72),
+                    borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+                  ),
+                  child: const Text(
+                    'Point camera at the Recycler Output Batch QR',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: ThreadLoopColors.white),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: FilledButton.icon(
+                    onPressed: _enterCodeManually,
+                    icon: const Icon(Icons.keyboard_alt_outlined),
+                    label: const Text('Enter QR Code / Demo Match'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: ThreadLoopColors.green700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VerifyOutputBatchSheet extends StatefulWidget {
+  const _VerifyOutputBatchSheet({required this.batch});
+  final OutputBatch batch;
+
+  @override
+  State<_VerifyOutputBatchSheet> createState() =>
+      _VerifyOutputBatchSheetState();
+}
+
+class _VerifyOutputBatchSheetState extends State<_VerifyOutputBatchSheet> {
+  late bool _verified;
+  late bool _paymentApproved;
+
+  @override
+  void initState() {
+    super.initState();
+    _verified = widget.batch.verified;
+    _paymentApproved = widget.batch.paymentApproved;
+  }
+
+  Future<void> _openPaymentApprovalPopup(
+    BuildContext context,
+    OutputBatch b,
+    int amountInr,
+  ) async {
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        title: const Text('Payment Approval'),
+        content: Text(
+          'Approve payout of ₹$amountInr to ${ThreadLoopStore.instance.recyclerFactoryName} for output batch ${b.outputBatchNumber} (${b.itemMade})?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dCtx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dCtx).pop(true),
+            style: FilledButton.styleFrom(
+                backgroundColor: ThreadLoopColors.green700),
+            child: const Text('Approve'),
+          ),
+        ],
+      ),
+    );
+    if (approved == true && mounted) {
+      ThreadLoopStore.instance.approveOutputBatchPayment(b);
+      setState(() {
+        _paymentApproved = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = ThreadLoopStore.instance;
+    final b = widget.batch;
+    final unitLabel = b.quantityUnit == 'kg' ? 'kg' : 'pcs';
+    // Lookup product price if configured, fallback to 120 INR/unit
+    int unitPrice = 120;
+    for (final prod in store.recyclerProductsMade) {
+      if (prod.name.toLowerCase() == b.itemMade.toLowerCase() &&
+          prod.priceInr > 0) {
+        unitPrice = prod.priceInr;
+        break;
+      }
+    }
+    final amountInr = (b.outputKg * unitPrice).round();
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+          20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            b.outputBatchNumber,
+            style: const TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: ThreadLoopColors.ink,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${b.itemMade} · ${b.outputKg.toStringAsFixed(1)} $unitLabel',
+            style: const TextStyle(color: ThreadLoopColors.muted),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: ThreadLoopColors.mint50,
+              borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+              border: Border.all(color: ThreadLoopColors.line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Input Batch: ${b.inputBatchNumber} (${b.kgUsed.toStringAsFixed(1)} kg used)',
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Estimated Payout: ₹$amountInr',
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: ThreadLoopColors.green700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (_paymentApproved)
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: FilledButton.icon(
+                onPressed: () {
+                  store.markBatchCollected(b);
+                  Navigator.of(context).pop();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content:
+                          Text('Collected output batch ${b.outputBatchNumber}'),
+                      backgroundColor: ThreadLoopColors.forest900,
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.check_circle_outline),
+                label: const Text(
+                  'Collected',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+                style: FilledButton.styleFrom(
+                  backgroundColor: ThreadLoopColors.green700,
+                ),
+              ),
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 52,
+                    child: FilledButton(
+                      onPressed: _verified
+                          ? null
+                          : () {
+                              store.verifyOutputBatch(b);
+                              setState(() => _verified = true);
+                            },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _verified
+                            ? ThreadLoopColors.forest800
+                            : ThreadLoopColors.green700,
+                      ),
+                      child: Text(
+                        _verified ? 'Verified ✓' : 'Verify',
+                        style: const TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: SizedBox(
+                    height: 52,
+                    child: FilledButton(
+                      onPressed: _verified
+                          ? () =>
+                              _openPaymentApprovalPopup(context, b, amountInr)
+                          : null,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: ThreadLoopColors.green700,
+                        disabledBackgroundColor: ThreadLoopColors.line,
+                        disabledForegroundColor: ThreadLoopColors.muted,
+                      ),
+                      child: const Text(
+                        'Payment',
+                        style: TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+        ],
       ),
     );
   }

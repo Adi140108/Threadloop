@@ -40,6 +40,12 @@ class ThreadLoopStore extends ChangeNotifier {
   String _userPriorDisposal = 'burnt';
   String get userPriorDisposal => _userPriorDisposal;
 
+  String _userBankAccount = '';
+  String get userBankAccount => _userBankAccount;
+
+  String _userIfscCode = '';
+  String get userIfscCode => _userIfscCode;
+
   // Recycler state
   double recyclerCapacityKg = 2000;
   double recyclerFreeCapacityKg = 1450;
@@ -47,13 +53,35 @@ class ThreadLoopStore extends ChangeNotifier {
   int greenScore = 75;
   String recyclerLicenseNo = 'TNPCB-TPR-2026-4412';
   String recyclerLicensePdfName = 'tnpcb_consent.pdf';
+  String? recyclerLicensePdfPath;
   String recyclerLicenseB2Key = 'recyclers/demo/tnpcb_consent.pdf';
+  String recyclerFactoryName = 'GreenWeave Spinning Mills';
+  String recyclerFactoryAddress = '22, SIPCOT Industrial Estate, Tiruppur';
+  String recyclerFactoryPhone = '+91 98422 55210';
   List<RecyclerProduct> recyclerProductsMade = [
     RecyclerProduct(name: 'Recycled Cotton Yarn', priceInr: 180),
     RecyclerProduct(name: 'Recycled Poly-Cotton Fabric', priceInr: 240),
   ];
   String recyclerVerificationStatus = 'Pending';
+  final Map<WasteCategory, int> categoryRates = {
+    WasteCategory.unsorted: 22,
+    WasteCategory.sortedNatural: 40,
+    WasteCategory.sortedSynthetic: 25,
+  };
   final List<AdminNotificationItem> adminNotifications = [];
+
+  int rateFor(WasteCategory cat) => categoryRates[cat] ?? cat.rateInrPerKg;
+
+  void updateCategoryRate(WasteCategory cat, int newRateInr) {
+    categoryRates[cat] = newRateInr;
+    if (_firebaseReady && !_demoMode) {
+      FirebaseFirestore.instance.collection('rates').doc(cat.name).set({
+        'paisePerKg': newRateInr * 100,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    }
+    notifyListeners();
+  }
 
   // NGO state
   String ngoNeedsSummary = 'T-shirts, Kurtis · Sizes S, M, L';
@@ -246,6 +274,8 @@ class ThreadLoopStore extends ChangeNotifier {
     _userPhone = '+91 98422 00100';
     _userAddress = '14, T.N.K Puram Main Rd, Tiruppur';
     _userPriorDisposal = 'burnt';
+    _userBankAccount = '38491020004512';
+    _userIfscCode = 'CNRB0001234';
     _seedDemoData();
     notifyListeners();
   }
@@ -387,6 +417,8 @@ class ThreadLoopStore extends ChangeNotifier {
         _userPhone = (data['phone'] as String?) ?? '';
         _userAddress = (data['address'] as String?) ?? '';
         _userPriorDisposal = (data['priorDisposal'] as String?) ?? 'burnt';
+        _userBankAccount = (data['bankAccount'] as String?) ?? '';
+        _userIfscCode = (data['ifscCode'] as String?) ?? '';
       } else {
         _userName = email;
         _userOrg = email;
@@ -412,8 +444,11 @@ class ThreadLoopStore extends ChangeNotifier {
     required String address,
     required AppRole role,
     String? priorDisposal,
+    String? bankAccount,
+    String? ifscCode,
     String? licenseNo,
     String? licensePdfName,
+    String? licensePdfPath,
     String? licenseB2Key,
     List<RecyclerProduct>? productsMade,
   }) async {
@@ -437,6 +472,10 @@ class ThreadLoopStore extends ChangeNotifier {
         'orgName': orgName.trim(),
         'address': address.trim(),
         if (priorDisposal != null) 'priorDisposal': priorDisposal,
+        if (bankAccount != null && bankAccount.trim().isNotEmpty)
+          'bankAccount': bankAccount.trim(),
+        if (ifscCode != null && ifscCode.trim().isNotEmpty)
+          'ifscCode': ifscCode.trim().toUpperCase(),
         if (licenseNo != null) 'licenseNo': licenseNo.trim(),
         if (licenseB2Key != null) 'licenseB2Key': licenseB2Key,
         'status': (role == AppRole.recycler || role == AppRole.ngo)
@@ -451,6 +490,7 @@ class ThreadLoopStore extends ChangeNotifier {
             .toList();
         recyclerLicenseNo = (licenseNo ?? '').trim();
         recyclerLicensePdfName = licensePdfName ?? '';
+        recyclerLicensePdfPath = licensePdfPath;
         recyclerLicenseB2Key = licenseB2Key ?? '';
         recyclerProductsMade = cleanProducts.isEmpty
             ? [RecyclerProduct(name: 'Recycled Yarn', priceInr: 180)]
@@ -480,6 +520,8 @@ class ThreadLoopStore extends ChangeNotifier {
       _userPhone = phone.trim();
       _userAddress = address.trim();
       if (priorDisposal != null) _userPriorDisposal = priorDisposal;
+      _userBankAccount = (bankAccount ?? '').trim();
+      _userIfscCode = (ifscCode ?? '').trim().toUpperCase();
       await _loadAccountDataFromFirestore(uid, role);
       return null;
     } on FirebaseAuthException catch (e) {
@@ -570,12 +612,16 @@ class ThreadLoopStore extends ChangeNotifier {
     required String orgName,
     required String address,
     required String priorDisposal,
+    required String bankAccount,
+    required String ifscCode,
   }) async {
     _userName = name.trim();
     _userPhone = phone.trim();
     _userOrg = orgName.trim().isEmpty ? _userName : orgName.trim();
     _userAddress = address.trim();
     _userPriorDisposal = priorDisposal;
+    _userBankAccount = bankAccount.trim();
+    _userIfscCode = ifscCode.trim().toUpperCase();
 
     if (_firebaseReady && !_demoMode && _userId.isNotEmpty) {
       await FirebaseFirestore.instance.collection('users').doc(_userId).set({
@@ -584,6 +630,8 @@ class ThreadLoopStore extends ChangeNotifier {
         'orgName': _userOrg,
         'address': _userAddress,
         'priorDisposal': _userPriorDisposal,
+        'bankAccount': _userBankAccount,
+        'ifscCode': _userIfscCode,
       }, SetOptions(merge: true));
     }
     notifyListeners();
@@ -913,8 +961,11 @@ class ThreadLoopStore extends ChangeNotifier {
     required String phone,
     required String orgName,
     required String address,
+    required String bankAccount,
+    required String ifscCode,
     required String licenseNo,
     required String licensePdfName,
+    String? licensePdfPath,
     required String licenseB2Key,
     required List<RecyclerProduct> productsMade,
     required double capacityKg,
@@ -924,8 +975,11 @@ class ThreadLoopStore extends ChangeNotifier {
     _userPhone = phone.trim();
     _userOrg = orgName.trim().isEmpty ? _userName : orgName.trim();
     _userAddress = address.trim();
+    _userBankAccount = bankAccount.trim();
+    _userIfscCode = ifscCode.trim().toUpperCase();
     recyclerLicenseNo = licenseNo.trim();
     recyclerLicensePdfName = licensePdfName;
+    if (licensePdfPath != null) recyclerLicensePdfPath = licensePdfPath;
     recyclerLicenseB2Key = licenseB2Key;
     recyclerProductsMade =
         productsMade.where((e) => e.name.trim().isNotEmpty).toList();
@@ -939,6 +993,8 @@ class ThreadLoopStore extends ChangeNotifier {
         'phone': _userPhone,
         'orgName': _userOrg,
         'address': _userAddress,
+        'bankAccount': _userBankAccount,
+        'ifscCode': _userIfscCode,
         'licenseNo': recyclerLicenseNo,
         'licenseB2Key': recyclerLicenseB2Key,
       }, SetOptions(merge: true));
@@ -1102,6 +1158,16 @@ class ThreadLoopStore extends ChangeNotifier {
     return batch;
   }
 
+  void verifyOutputBatch(OutputBatch batch) {
+    batch.verified = true;
+    notifyListeners();
+  }
+
+  void approveOutputBatchPayment(OutputBatch batch) {
+    batch.paymentApproved = true;
+    notifyListeners();
+  }
+
   void markBatchCollected(OutputBatch batch) {
     batch.collected = true;
     adminNotifications.insert(
@@ -1109,7 +1175,7 @@ class ThreadLoopStore extends ChangeNotifier {
       AdminNotificationItem(
         id: 'NTF-${DateTime.now().millisecondsSinceEpoch % 10000}',
         title: 'Output Batch ${batch.outputBatchNumber} Collected',
-        subtitle: '${batch.itemMade} marked collected.',
+        subtitle: '${batch.itemMade} collected by field collector.',
         createdAt: DateTime.now(),
       ),
     );
@@ -1118,6 +1184,27 @@ class ThreadLoopStore extends ChangeNotifier {
         'collected': true,
       }, SetOptions(merge: true));
     }
+    notifyListeners();
+  }
+
+  void removeCollector(CollectorAccount collector) {
+    collectors.removeWhere((c) => c.id == collector.id);
+    if (_firebaseReady && !_demoMode) {
+      FirebaseFirestore.instance
+          .collection('users')
+          .doc(collector.id)
+          .delete();
+    }
+    notifyListeners();
+  }
+
+  void deleteAdminNotification(AdminNotificationItem item) {
+    adminNotifications.removeWhere((n) => n.id == item.id);
+    notifyListeners();
+  }
+
+  void clearAdminNotifications() {
+    adminNotifications.clear();
     notifyListeners();
   }
 

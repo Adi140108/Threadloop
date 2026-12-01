@@ -1,8 +1,11 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/threadloop_models.dart';
 import '../../services/threadloop_store.dart';
 import '../../widgets/design_components.dart';
+import '../../widgets/shop_tab.dart';
 
 class AdminHomeScreen extends StatefulWidget {
   const AdminHomeScreen({super.key});
@@ -57,6 +60,7 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
               _AdminOverviewTab(),
               _AdminPoolsTab(),
               _AdminVerifyAndRatesTab(),
+              const ShopTab(),
             ],
           ),
           bottomNavigationBar: NavigationBar(
@@ -81,6 +85,12 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
                 selectedIcon:
                     Icon(Icons.verified_user, color: ThreadLoopColors.green700),
                 label: 'Rates & Docs',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.storefront_outlined),
+                selectedIcon:
+                    Icon(Icons.storefront, color: ThreadLoopColors.green700),
+                label: 'Shop',
               ),
             ],
           ),
@@ -123,12 +133,22 @@ class _AdminOverviewTab extends StatelessWidget {
             ),
             if (store.adminNotifications.isNotEmpty) ...[
               const SizedBox(height: 16),
-              const Text('Notifications',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Notifications',
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  TextButton(
+                    onPressed: store.clearAdminNotifications,
+                    child: const Text('Clear all'),
+                  ),
+                ],
+              ),
               const SizedBox(height: 8),
               ...store.adminNotifications.map((n) => Container(
                     margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
                     decoration: BoxDecoration(
                       color: ThreadLoopColors.mint50,
                       borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
@@ -153,6 +173,15 @@ class _AdminOverviewTab extends StatelessWidget {
                                       fontSize: 12)),
                             ],
                           ),
+                        ),
+                        IconButton(
+                          tooltip: 'Delete notification',
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            size: 20,
+                            color: ThreadLoopColors.problemText,
+                          ),
+                          onPressed: () => store.deleteAdminNotification(n),
                         ),
                       ],
                     ),
@@ -290,6 +319,96 @@ class _AdminPoolsTab extends StatelessWidget {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            Container(
+              height: 164,
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: ThreadLoopColors.forest900,
+                borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+                border: Border.all(
+                    color: ThreadLoopColors.mint300.withOpacity(0.25)),
+              ),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: _AdminMapGridPainter(),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: ThreadLoopColors.forest800,
+                                borderRadius:
+                                    BorderRadius.circular(ThreadLoopRadii.pill),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.map_outlined,
+                                      size: 14,
+                                      color: ThreadLoopColors.mint300),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'Map Placeholder',
+                                    style: TextStyle(
+                                      color: ThreadLoopColors.mint300,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              '${store.pools.length} pools',
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                color: ThreadLoopColors.mint300,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Cluster & Pool Coverage Map',
+                              style: TextStyle(
+                                color: ThreadLoopColors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              'Tiruppur Textile Cluster · Live map integration placeholder',
+                              style: TextStyle(
+                                color: ThreadLoopColors.mist,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
             SizedBox(
               width: double.infinity,
               height: 48,
@@ -427,7 +546,9 @@ class _AdminPoolsTab extends StatelessWidget {
                         if (v != null) {
                           setModalState(() {
                             category = v;
-                            rateCtrl.text = v.rateInrPerKg.toString();
+                            rateCtrl.text = ThreadLoopStore.instance
+                                .rateFor(v)
+                                .toString();
                           });
                         }
                       },
@@ -502,7 +623,12 @@ class _AdminVerifyAndRatesTab extends StatelessWidget {
             const Text('Category rates (₹/kg)',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
-            ...WasteCategory.values.map((c) => Container(
+            ...WasteCategory.values.map((c) {
+              final currentRate = store.rateFor(c);
+              return InkWell(
+                borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+                onTap: () => _openEditRateDialog(context, c, currentRate),
+                child: Container(
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -515,77 +641,103 @@ class _AdminVerifyAndRatesTab extends StatelessWidget {
                     children: [
                       Text(c.label,
                           style: const TextStyle(fontWeight: FontWeight.w600)),
-                      Text('₹${c.rateInrPerKg}/kg',
-                          style: const TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: ThreadLoopColors.green700)),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('₹$currentRate/kg',
+                              style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: ThreadLoopColors.green700)),
+                          const SizedBox(width: 8),
+                          const Icon(Icons.edit_outlined,
+                              size: 18, color: ThreadLoopColors.muted),
+                        ],
+                      ),
                     ],
                   ),
-                )),
+                ),
+              );
+            }),
             const SizedBox(height: 16),
             const Text('Recycler License & Verification',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: ThreadLoopColors.white,
-                borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
-                border: Border.all(color: ThreadLoopColors.line),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('GreenWeave Spinning Mills',
-                          style: TextStyle(fontWeight: FontWeight.w700)),
-                      StatusChip(
-                        label: store.recyclerVerificationStatus,
-                        tone: verified ? StatusTone.ok : StatusTone.attention,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'License No: ${store.recyclerLicenseNo}',
-                    style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 12,
-                        color: ThreadLoopColors.ink),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'B2 PDF: ${store.recyclerLicenseB2Key}',
-                    style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 11,
-                        color: ThreadLoopColors.muted),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Products: $productsText',
-                    style: const TextStyle(
-                        color: ThreadLoopColors.muted, fontSize: 12),
-                  ),
-                  if (!verified) ...[
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 44,
-                      child: FilledButton(
-                        onPressed: () =>
-                            store.setRecyclerVerificationStatus('Approved'),
-                        style: FilledButton.styleFrom(
-                            backgroundColor: ThreadLoopColors.green700),
-                        child: const Text('Verify & Approve Recycler'),
-                      ),
+            InkWell(
+              borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+              onTap: () => _openRecyclerLicenseSheet(context),
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: ThreadLoopColors.white,
+                  borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+                  border: Border.all(color: ThreadLoopColors.lineStrong),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(store.recyclerFactoryName,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700)),
+                        ),
+                        StatusChip(
+                          label: store.recyclerVerificationStatus,
+                          tone: verified
+                              ? StatusTone.ok
+                              : store.recyclerVerificationStatus == 'Rejected'
+                                  ? StatusTone.problem
+                                  : StatusTone.attention,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'License No: ${store.recyclerLicenseNo}',
+                      style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 12,
+                          color: ThreadLoopColors.ink),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'PDF: ${store.recyclerLicensePdfName} (${store.recyclerLicenseB2Key})',
+                      style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          color: ThreadLoopColors.muted),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Products: $productsText',
+                      style: const TextStyle(
+                          color: ThreadLoopColors.muted, fontSize: 12),
+                    ),
+                    const SizedBox(height: 10),
+                    const Row(
+                      children: [
+                        Icon(Icons.picture_as_pdf_outlined,
+                            size: 16, color: ThreadLoopColors.green700),
+                        SizedBox(width: 6),
+                        Text(
+                          'Tap to view PDF & Approve / Reject',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: ThreadLoopColors.green700,
+                          ),
+                        ),
+                        Spacer(),
+                        Icon(Icons.chevron_right,
+                            size: 18, color: ThreadLoopColors.muted),
+                      ],
                     ),
                   ],
-                ],
+                ),
               ),
             ),
             const SizedBox(height: 16),
@@ -643,6 +795,15 @@ class _AdminVerifyAndRatesTab extends StatelessWidget {
                         ),
                       ),
                       const StatusChip(label: 'Active', tone: StatusTone.ok),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        tooltip: 'Remove collector',
+                        icon: const Icon(
+                          Icons.delete_outline,
+                          color: ThreadLoopColors.problemText,
+                        ),
+                        onPressed: () => _confirmRemoveCollector(context, c),
+                      ),
                     ],
                   ),
                 )),
@@ -731,6 +892,477 @@ class _AdminVerifyAndRatesTab extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+
+  void _openEditRateDialog(
+      BuildContext context, WasteCategory category, int currentRate) {
+    final ctrl = TextEditingController(text: currentRate.toString());
+    showDialog<void>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        title: Text('Edit Rate · ${category.label}'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: 'Rate (₹/kg)',
+            prefixText: '₹ ',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dCtx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final parsed = int.tryParse(ctrl.text.trim());
+              if (parsed != null && parsed > 0) {
+                ThreadLoopStore.instance.updateCategoryRate(category, parsed);
+              }
+              Navigator.of(dCtx).pop();
+            },
+            style: FilledButton.styleFrom(
+                backgroundColor: ThreadLoopColors.green700),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _confirmRemoveCollector(BuildContext context, CollectorAccount c) {
+    showDialog<void>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        title: const Text('Remove Collector?'),
+        content: Text(
+          'Remove ${c.name} (${c.email}) from Field Collectors?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dCtx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              ThreadLoopStore.instance.removeCollector(c);
+              Navigator.of(dCtx).pop();
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('Removed ${c.name}')),
+              );
+            },
+            style: FilledButton.styleFrom(
+                backgroundColor: ThreadLoopColors.problemText),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openRecyclerLicenseSheet(BuildContext context) {
+    final store = ThreadLoopStore.instance;
+    final productsText = store.recyclerProductsMade
+        .map((p) => '${p.name} (₹${p.priceInr})')
+        .join(', ');
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: ThreadLoopColors.paper,
+      shape: const RoundedRectangleBorder(
+        borderRadius:
+            BorderRadius.vertical(top: Radius.circular(ThreadLoopRadii.lg)),
+      ),
+      builder: (sCtx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    store.recyclerFactoryName,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: ThreadLoopColors.ink,
+                    ),
+                  ),
+                ),
+                StatusChip(
+                  label: store.recyclerVerificationStatus,
+                  tone: store.recyclerVerificationStatus == 'Approved'
+                      ? StatusTone.ok
+                      : store.recyclerVerificationStatus == 'Rejected'
+                          ? StatusTone.problem
+                          : StatusTone.attention,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'License No: ${store.recyclerLicenseNo}',
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Address: ${store.recyclerFactoryAddress}',
+              style: const TextStyle(color: ThreadLoopColors.muted, fontSize: 13),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'PDF File: ${store.recyclerLicensePdfName}',
+              style: const TextStyle(color: ThreadLoopColors.muted, fontSize: 13),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'B2 Key: ${store.recyclerLicenseB2Key}',
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                color: ThreadLoopColors.muted,
+                fontSize: 11,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Products Made: $productsText',
+              style: const TextStyle(color: ThreadLoopColors.ink, fontSize: 13),
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => _InAppPdfViewerPage(
+                        title: store.recyclerLicensePdfName,
+                        pdfPath: store.recyclerLicensePdfPath,
+                        factoryName: store.recyclerFactoryName,
+                        licenseNo: store.recyclerLicenseNo,
+                        b2Key: store.recyclerLicenseB2Key,
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.picture_as_pdf_outlined),
+                label: const Text('View License PDF in App'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: ThreadLoopColors.forest900,
+                  side: const BorderSide(color: ThreadLoopColors.forest900),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 48,
+                    child: OutlinedButton(
+                      onPressed: () {
+                        store.setRecyclerVerificationStatus('Rejected');
+                        Navigator.of(sCtx).pop();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                              content: Text('Recycler license rejected')),
+                        );
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: ThreadLoopColors.problemText,
+                        side: const BorderSide(
+                            color: ThreadLoopColors.problemText),
+                      ),
+                      child: const Text('Reject'),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: SizedBox(
+                    height: 48,
+                    child: FilledButton(
+                      onPressed: () {
+                        store.setRecyclerVerificationStatus('Approved');
+                        Navigator.of(sCtx).pop();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                              content: Text('Recycler license approved')),
+                        );
+                      },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: ThreadLoopColors.green700,
+                      ),
+                      child: const Text('Approve'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AdminMapGridPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final gridPaint = Paint()
+      ..color = Colors.white.withOpacity(0.06)
+      ..strokeWidth = 1;
+    for (double x = 0; x < size.width; x += 24) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
+    }
+    for (double y = 0; y < size.height; y += 24) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    }
+
+    final zonePaint = Paint()
+      ..color = ThreadLoopColors.mint300.withOpacity(0.28)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    canvas.drawCircle(Offset(size.width * 0.28, size.height * 0.62), 28, zonePaint);
+    canvas.drawCircle(Offset(size.width * 0.68, size.height * 0.48), 36, zonePaint);
+
+    final pinPaint = Paint()..color = ThreadLoopColors.mint300;
+    canvas.drawCircle(Offset(size.width * 0.28, size.height * 0.62), 5, pinPaint);
+    canvas.drawCircle(Offset(size.width * 0.68, size.height * 0.48), 5, pinPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _InAppPdfViewerPage extends StatefulWidget {
+  const _InAppPdfViewerPage({
+    required this.title,
+    required this.pdfPath,
+    required this.factoryName,
+    required this.licenseNo,
+    required this.b2Key,
+  });
+
+  final String title;
+  final String? pdfPath;
+  final String factoryName;
+  final String licenseNo;
+  final String b2Key;
+
+  @override
+  State<_InAppPdfViewerPage> createState() => _InAppPdfViewerPageState();
+}
+
+class _InAppPdfViewerPageState extends State<_InAppPdfViewerPage> {
+  static const _channel = MethodChannel('com.threadloop.mobile/pdf');
+  Uint8List? _pageBytes;
+  int _pageIndex = 0;
+  int _pageCount = 1;
+  bool _loading = true;
+  String? _fallbackNote;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPage(0);
+  }
+
+  Future<void> _loadPage(int index) async {
+    final path = widget.pdfPath;
+    if (path == null || path.isEmpty || !File(path).existsSync()) {
+      setState(() {
+        _loading = false;
+        _fallbackNote =
+            'Showing in-app certificate preview (upload a local PDF in Recycler Profile to inspect raw PDF pages).';
+      });
+      return;
+    }
+
+    setState(() => _loading = true);
+    try {
+      final res = await _channel.invokeMapMethod<String, dynamic>(
+        'renderPage',
+        {'path': path, 'pageIndex': index},
+      );
+      if (!mounted) return;
+      final bytes = res?['bytes'] as Uint8List?;
+      final count = (res?['pageCount'] as int?) ?? 1;
+      setState(() {
+        _pageBytes = bytes;
+        _pageCount = count;
+        _pageIndex = index.clamp(0, count - 1);
+        _loading = false;
+        _fallbackNote = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _fallbackNote = 'Could not render PDF page: $e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: ThreadLoopColors.paper,
+      appBar: AppBar(
+        backgroundColor: ThreadLoopColors.forest900,
+        foregroundColor: ThreadLoopColors.white,
+        title: Text(widget.title, overflow: TextOverflow.ellipsis),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _pageBytes != null
+              ? Column(
+                  children: [
+                    Expanded(
+                      child: InteractiveViewer(
+                        minScale: 0.8,
+                        maxScale: 4.0,
+                        child: Center(
+                          child: Container(
+                            margin: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: ThreadLoopColors.white,
+                              border:
+                                  Border.all(color: ThreadLoopColors.lineStrong),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x18000000),
+                                  blurRadius: 12,
+                                  offset: Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: Image.memory(_pageBytes!, fit: BoxFit.contain),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (_pageCount > 1)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 10),
+                        color: ThreadLoopColors.white,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            OutlinedButton(
+                              onPressed: _pageIndex > 0
+                                  ? () => _loadPage(_pageIndex - 1)
+                                  : null,
+                              child: const Text('Previous'),
+                            ),
+                            Text(
+                              'Page ${_pageIndex + 1} of $_pageCount',
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            OutlinedButton(
+                              onPressed: _pageIndex < _pageCount - 1
+                                  ? () => _loadPage(_pageIndex + 1)
+                                  : null,
+                              child: const Text('Next'),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                )
+              : Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: ThreadLoopColors.white,
+                        borderRadius:
+                            BorderRadius.circular(ThreadLoopRadii.md),
+                        border: Border.all(color: ThreadLoopColors.lineStrong),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.verified_user_outlined,
+                                  color: ThreadLoopColors.green700, size: 24),
+                              SizedBox(width: 8),
+                              Text(
+                                'RECYCLER LICENSE DOCUMENT',
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14,
+                                  color: ThreadLoopColors.forest900,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const Divider(height: 24),
+                          Text(
+                            'Facility: ${widget.factoryName}',
+                            style: const TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'License Number: ${widget.licenseNo}',
+                            style: const TextStyle(
+                                fontFamily: 'monospace', fontSize: 13),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Document File: ${widget.title}',
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Storage Key: ${widget.b2Key}',
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 11,
+                              color: ThreadLoopColors.muted,
+                            ),
+                          ),
+                          if (_fallbackNote != null) ...[
+                            const SizedBox(height: 14),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: ThreadLoopColors.mint50,
+                                borderRadius: BorderRadius.circular(
+                                    ThreadLoopRadii.sm),
+                              ),
+                              child: Text(
+                                _fallbackNote!,
+                                style: const TextStyle(
+                                    fontSize: 12,
+                                    color: ThreadLoopColors.muted),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
     );
   }
 }

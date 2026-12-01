@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../models/threadloop_models.dart';
 import '../../services/threadloop_store.dart';
 import '../../widgets/design_components.dart';
+import '../../widgets/shop_tab.dart';
 
 class ManufacturerHomeScreen extends StatefulWidget {
   const ManufacturerHomeScreen({super.key});
@@ -62,6 +63,7 @@ class _ManufacturerHomeScreenState extends State<ManufacturerHomeScreen> {
             children: [
               _MyPickupsTab(onNewPickup: () => setState(() => _tabIndex = 1)),
               _SellWasteTab(onBooked: () => setState(() => _tabIndex = 0)),
+              const ShopTab(),
               const _ProfileTab(),
             ],
           ),
@@ -82,6 +84,12 @@ class _ManufacturerHomeScreenState extends State<ManufacturerHomeScreen> {
                 selectedIcon:
                     Icon(Icons.add_circle, color: ThreadLoopColors.green700),
                 label: 'Sell Waste',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.storefront_outlined),
+                selectedIcon:
+                    Icon(Icons.storefront, color: ThreadLoopColors.green700),
+                label: 'Shop',
               ),
               NavigationDestination(
                 icon: Icon(Icons.person_outline),
@@ -1110,6 +1118,8 @@ class _ProfileTabState extends State<_ProfileTab> {
   late final TextEditingController _phoneCtrl;
   late final TextEditingController _orgCtrl;
   late final TextEditingController _addressCtrl;
+  late final TextEditingController _bankAccountCtrl;
+  late final TextEditingController _ifscCtrl;
   late String _priorDisposal;
   bool _saving = false;
   bool _locating = false;
@@ -1122,6 +1132,8 @@ class _ProfileTabState extends State<_ProfileTab> {
     _phoneCtrl = TextEditingController(text: store.userPhone);
     _orgCtrl = TextEditingController(text: store.userOrg);
     _addressCtrl = TextEditingController(text: store.userAddress);
+    _bankAccountCtrl = TextEditingController(text: store.userBankAccount);
+    _ifscCtrl = TextEditingController(text: store.userIfscCode);
     _priorDisposal = store.userPriorDisposal;
   }
 
@@ -1131,6 +1143,8 @@ class _ProfileTabState extends State<_ProfileTab> {
     _phoneCtrl.dispose();
     _orgCtrl.dispose();
     _addressCtrl.dispose();
+    _bankAccountCtrl.dispose();
+    _ifscCtrl.dispose();
     super.dispose();
   }
 
@@ -1155,6 +1169,8 @@ class _ProfileTabState extends State<_ProfileTab> {
       orgName: _orgCtrl.text,
       address: _addressCtrl.text,
       priorDisposal: _priorDisposal,
+      bankAccount: _bankAccountCtrl.text,
+      ifscCode: _ifscCtrl.text,
     );
     if (!mounted) return;
     setState(() => _saving = false);
@@ -1303,6 +1319,27 @@ class _ProfileTabState extends State<_ProfileTab> {
                 onChanged: (v) {
                   if (v != null) setState(() => _priorDisposal = v);
                 },
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _bankAccountCtrl,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: 'Bank Account Number',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(ThreadLoopRadii.sm),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _ifscCtrl,
+                decoration: InputDecoration(
+                  labelText: 'IFSC Code',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(ThreadLoopRadii.sm),
+                  ),
+                ),
               ),
               const SizedBox(height: 18),
               SizedBox(

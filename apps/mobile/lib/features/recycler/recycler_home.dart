@@ -1,10 +1,12 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/threadloop_models.dart';
 import '../../services/backblaze_service.dart';
 import '../../services/threadloop_store.dart';
 import '../../widgets/design_components.dart';
+import '../../widgets/shop_tab.dart';
 
 class RecyclerHomeScreen extends StatefulWidget {
   const RecyclerHomeScreen({super.key});
@@ -58,6 +60,7 @@ class _RecyclerHomeScreenState extends State<RecyclerHomeScreen> {
             children: [
               _PoolsAndGateTab(),
               _BatchesTab(),
+              const ShopTab(),
               _RecyclerProfileTab(),
             ],
           ),
@@ -78,6 +81,12 @@ class _RecyclerHomeScreenState extends State<RecyclerHomeScreen> {
                 selectedIcon: Icon(Icons.precision_manufacturing,
                     color: ThreadLoopColors.green700),
                 label: 'Batches',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.storefront_outlined),
+                selectedIcon:
+                    Icon(Icons.storefront, color: ThreadLoopColors.green700),
+                label: 'Shop',
               ),
               NavigationDestination(
                 icon: Icon(Icons.person_outline),
@@ -655,27 +664,48 @@ class _BatchesTabState extends State<_BatchesTab> {
                                   color: ThreadLoopColors.muted),
                             ),
                             const SizedBox(height: 16),
-                            SizedBox(
-                              width: double.infinity,
-                              height: 50,
-                              child: FilledButton.icon(
-                                onPressed: () {
-                                  store.markBatchCollected(b);
-                                  Navigator.of(sCtx).pop();
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                          '${b.outputBatchNumber} marked Collected'),
-                                    ),
-                                  );
-                                },
-                                icon: const Icon(Icons.check_circle_outline),
-                                label: const Text('Collected'),
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: ThreadLoopColors.green700,
+                            Center(
+                              child: Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: ThreadLoopColors.white,
+                                  borderRadius: BorderRadius.circular(
+                                      ThreadLoopRadii.md),
+                                  border:
+                                      Border.all(color: ThreadLoopColors.line),
+                                ),
+                                child: QrImageView(
+                                  data: b.qrToken,
+                                  version: QrVersions.auto,
+                                  size: 176,
+                                  backgroundColor: ThreadLoopColors.white,
                                 ),
                               ),
                             ),
+                            const SizedBox(height: 10),
+                            Center(
+                              child: Text(
+                                b.qrToken,
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: ThreadLoopColors.ink,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            const Center(
+                              child: Text(
+                                'Show this QR to the Collector to verify, approve payment, and mark collected.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: ThreadLoopColors.muted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
                           ],
                         ),
                       ),
@@ -734,6 +764,8 @@ class _RecyclerProfileTabState extends State<_RecyclerProfileTab> {
   late final TextEditingController _orgCtrl;
   late final TextEditingController _phoneCtrl;
   late final TextEditingController _addressCtrl;
+  late final TextEditingController _bankAccountCtrl;
+  late final TextEditingController _ifscCtrl;
   late final TextEditingController _licenseCtrl;
   late final TextEditingController _capacityCtrl;
   late final TextEditingController _minLotCtrl;
@@ -741,6 +773,7 @@ class _RecyclerProfileTabState extends State<_RecyclerProfileTab> {
   late final List<TextEditingController> _productPriceCtrls;
   late String _pdfName;
   late String _b2Key;
+  String? _pdfPath;
   bool _saving = false;
 
   @override
@@ -751,6 +784,8 @@ class _RecyclerProfileTabState extends State<_RecyclerProfileTab> {
     _orgCtrl = TextEditingController(text: s.userOrg);
     _phoneCtrl = TextEditingController(text: s.userPhone);
     _addressCtrl = TextEditingController(text: s.userAddress);
+    _bankAccountCtrl = TextEditingController(text: s.userBankAccount);
+    _ifscCtrl = TextEditingController(text: s.userIfscCode);
     _licenseCtrl = TextEditingController(text: s.recyclerLicenseNo);
     _capacityCtrl =
         TextEditingController(text: s.recyclerCapacityKg.toStringAsFixed(0));
@@ -758,6 +793,7 @@ class _RecyclerProfileTabState extends State<_RecyclerProfileTab> {
         TextEditingController(text: s.recyclerMinLotKg.toStringAsFixed(0));
     _pdfName = s.recyclerLicensePdfName;
     _b2Key = s.recyclerLicenseB2Key;
+    _pdfPath = s.recyclerLicensePdfPath;
     final prods = s.recyclerProductsMade.isEmpty
         ? [RecyclerProduct(name: 'Recycled Cotton Yarn', priceInr: 180)]
         : s.recyclerProductsMade;
@@ -774,6 +810,8 @@ class _RecyclerProfileTabState extends State<_RecyclerProfileTab> {
     _orgCtrl.dispose();
     _phoneCtrl.dispose();
     _addressCtrl.dispose();
+    _bankAccountCtrl.dispose();
+    _ifscCtrl.dispose();
     _licenseCtrl.dispose();
     _capacityCtrl.dispose();
     _minLotCtrl.dispose();
@@ -806,6 +844,7 @@ class _RecyclerProfileTabState extends State<_RecyclerProfileTab> {
     setState(() {
       _pdfName = uploaded.fileName;
       _b2Key = uploaded.b2Key;
+      _pdfPath = path;
     });
   }
 
@@ -816,9 +855,12 @@ class _RecyclerProfileTabState extends State<_RecyclerProfileTab> {
       phone: _phoneCtrl.text,
       orgName: _orgCtrl.text,
       address: _addressCtrl.text,
+      bankAccount: _bankAccountCtrl.text,
+      ifscCode: _ifscCtrl.text,
       licenseNo: _licenseCtrl.text,
       licensePdfName: _pdfName,
       licenseB2Key: _b2Key,
+      licensePdfPath: _pdfPath,
       productsMade: List.generate(
         _productCtrls.length,
         (i) => RecyclerProduct(
@@ -892,6 +934,11 @@ class _RecyclerProfileTabState extends State<_RecyclerProfileTab> {
                       keyboardType: TextInputType.phone),
                   const SizedBox(height: 10),
                   _editField(_addressCtrl, 'Address'),
+                  const SizedBox(height: 10),
+                  _editField(_bankAccountCtrl, 'Bank Account Number',
+                      keyboardType: TextInputType.number),
+                  const SizedBox(height: 10),
+                  _editField(_ifscCtrl, 'IFSC Code'),
                   const SizedBox(height: 10),
                   _editField(_licenseCtrl, 'License Number'),
                   const SizedBox(height: 10),

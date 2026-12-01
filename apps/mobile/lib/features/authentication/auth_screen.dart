@@ -33,6 +33,8 @@ class _AuthScreenState extends State<AuthScreen> {
   final _phoneCtrl = TextEditingController();
   final _orgCtrl = TextEditingController();
   final _addressCtrl = TextEditingController();
+  final _bankAccountCtrl = TextEditingController();
+  final _ifscCtrl = TextEditingController();
   final _licenseCtrl = TextEditingController();
   final List<TextEditingController> _productCtrls = [
     TextEditingController(),
@@ -42,6 +44,7 @@ class _AuthScreenState extends State<AuthScreen> {
   ];
   String? _licensePdfName;
   String? _licenseB2Key;
+  String? _licensePdfPath;
   String _priorDisposal = 'burnt';
 
   @override
@@ -52,6 +55,8 @@ class _AuthScreenState extends State<AuthScreen> {
     _phoneCtrl.dispose();
     _orgCtrl.dispose();
     _addressCtrl.dispose();
+    _bankAccountCtrl.dispose();
+    _ifscCtrl.dispose();
     _licenseCtrl.dispose();
     for (final c in _productCtrls) {
       c.dispose();
@@ -80,6 +85,7 @@ class _AuthScreenState extends State<AuthScreen> {
     setState(() {
       _licensePdfName = uploaded.fileName;
       _licenseB2Key = uploaded.b2Key;
+      _licensePdfPath = path;
     });
   }
 
@@ -116,12 +122,22 @@ class _AuthScreenState extends State<AuthScreen> {
         role: widget.role,
         priorDisposal:
             widget.role == AppRole.manufacturer ? _priorDisposal : null,
+        bankAccount: (widget.role == AppRole.manufacturer ||
+                widget.role == AppRole.recycler)
+            ? _bankAccountCtrl.text
+            : null,
+        ifscCode: (widget.role == AppRole.manufacturer ||
+                widget.role == AppRole.recycler)
+            ? _ifscCtrl.text
+            : null,
         licenseNo:
             widget.role == AppRole.recycler ? _licenseCtrl.text : null,
         licensePdfName:
             widget.role == AppRole.recycler ? _licensePdfName : null,
         licenseB2Key:
             widget.role == AppRole.recycler ? _licenseB2Key : null,
+        licensePdfPath:
+            widget.role == AppRole.recycler ? _licensePdfPath : null,
         productsMade: widget.role == AppRole.recycler
             ? List.generate(
                 _productCtrls.length,
@@ -391,6 +407,16 @@ class _AuthScreenState extends State<AuthScreen> {
                   const SizedBox(height: 12),
                   _field(_addressCtrl, 'Address (Tiruppur)'),
                   const SizedBox(height: 12),
+                  if (role == AppRole.manufacturer || role == AppRole.recycler) ...[
+                    _field(
+                      _bankAccountCtrl,
+                      'Bank Account Number',
+                      keyboardType: TextInputType.number,
+                    ),
+                    const SizedBox(height: 12),
+                    _field(_ifscCtrl, 'IFSC Code'),
+                    const SizedBox(height: 12),
+                  ],
                   if (role == AppRole.manufacturer) ...[
                     const Text(
                       'What did you do with this waste before?',
