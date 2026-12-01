@@ -27,12 +27,11 @@ function Login() {
 
   useEffect(preloadSplash, []);
   useEffect(() => {
-    api<{ bypass: boolean; email?: string; password?: string }>("/api/auth/customer")
+    api<{ bypass: boolean; email?: string }>("/api/auth/customer")
       .then((d) => {
         if (!d.bypass || !d.email) return;
         setDemo({ email: d.email });
         setEmail((x) => x || d.email!);
-        setPw((x) => x || d.password || "");
       })
       .catch((e) => setErr(e.message));
   }, []);

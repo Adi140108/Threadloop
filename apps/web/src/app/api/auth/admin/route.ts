@@ -1,17 +1,12 @@
 import { adminAuth } from "@/lib/firebase/admin";
 import { audit } from "@/lib/security/audit";
 import { HttpError, route } from "@/lib/security/authorization";
-import { adminLoginId, bypassEnabled, ensureAdminAccount, passwordWasChanged } from "@/lib/services/auth/admin-account";
+import { adminLoginId, bypassEnabled, ensureAdminAccount } from "@/lib/services/auth/admin-account";
 
 export const dynamic = "force-dynamic";
 
-/** Sign-in page setup: makes sure the admin account exists; shares the default password only while bypass is on. */
-export const GET = route(async () => {
-  await ensureAdminAccount();
-  const bypass = bypassEnabled();
-  const defaultPassword = bypass && !(await passwordWasChanged()) ? process.env.ADMIN_DEFAULT_PASSWORD || null : null;
-  return { loginId: adminLoginId(), bypass, defaultPassword };
-});
+/** Sign-in page setup. Answers from settings only (no database calls), so the page shows the bypass at once. */
+export const GET = route(async () => ({ loginId: adminLoginId(), bypass: bypassEnabled(), defaultPassword: null }));
 
 /** One-click bypass: a sign-in token for the admin account, no password needed. */
 export const POST = route(async () => {

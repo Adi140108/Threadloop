@@ -30,14 +30,22 @@ async function ensureDemoProfile(uid: string) {
 }
 
 /** The demo shopper account, created on first use. An account someone else made is never used. */
+let ready: Awaited<ReturnType<ReturnType<typeof adminAuth>["getUser"]>> | null = null;
+
 export async function ensureDemoCustomer() {
+  // Checked once per server instance; later quick logins skip straight to the token.
+  if (ready) return ready;
   const auth = adminAuth();
   const ref = adminDb().collection(COL.settings).doc("demoCustomer");
-  const known = (await ref.get()).get("uid") as string | undefined;
-  let user = await auth.getUserByEmail(demoEmail()).catch((e: { code?: string }) => {
-    if (e.code === "auth/user-not-found") return null;
-    throw e;
-  });
+  const [saved, found] = await Promise.all([
+    ref.get(),
+    auth.getUserByEmail(demoEmail()).catch((e: { code?: string }) => {
+      if (e.code === "auth/user-not-found") return null;
+      throw e;
+    }),
+  ]);
+  const known = saved.get("uid") as string | undefined;
+  let user = found;
   if (user && (user.uid !== known || user.customClaims?.[ADMIN_CLAIM]))
     throw new HttpError(409, `An account with ${demoEmail()} already exists and wasn't created by the shop, so the demo login won't use it.`);
   if (!user) {
@@ -48,5 +56,6 @@ export async function ensureDemoCustomer() {
   }
   const profile = await ensureDemoProfile(user.uid);
   if (profile && user.displayName !== profile.name) await auth.updateUser(user.uid, { displayName: profile.name });
+  ready = user;
   return user;
 }

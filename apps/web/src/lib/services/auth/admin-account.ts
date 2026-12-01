@@ -22,16 +22,22 @@ export function bypassEnabled() {
  * The project is shared, so an account that already uses the admin address but wasn't created by the
  * shop is never promoted.
  */
+let ready: UserRecord | null = null;
+
 export async function ensureAdminAccount(): Promise<UserRecord> {
+  // Checked once per server instance; later sign-ins skip straight to the token.
+  if (ready) return ready;
   const auth = adminAuth();
   const email = adminEmail();
-  const settings = await adminSettings().get();
+  const [settings, found] = await Promise.all([
+    adminSettings().get(),
+    auth.getUserByEmail(email).catch((e: { code?: string }) => {
+      if (e.code === "auth/user-not-found") return null;
+      throw e;
+    }),
+  ]);
   const knownUid = settings.get("uid") as string | undefined;
-
-  let user = await auth.getUserByEmail(email).catch((e: { code?: string }) => {
-    if (e.code === "auth/user-not-found") return null;
-    throw e;
-  });
+  let user = found;
   if (user && user.uid !== knownUid)
     throw new HttpError(409, `An account using the admin address (${email}) already exists but wasn't created by the shop. Remove it in the Firebase console.`);
 
@@ -42,6 +48,7 @@ export async function ensureAdminAccount(): Promise<UserRecord> {
     await adminSettings().set({ uid: user.uid, loginId: adminLoginId(), passwordChanged: false, createdAt: Date.now() });
   }
   if (user.customClaims?.[ADMIN_CLAIM] !== true) await auth.setCustomUserClaims(user.uid, { ...user.customClaims, [ADMIN_CLAIM]: true });
+  ready = user;
   return user;
 }
 
