@@ -1,0 +1,266 @@
+import 'package:flutter/material.dart';
+import '../core/theme/app_theme.dart';
+
+enum FabricType {
+  cotton(
+    id: 'cotton',
+    label: 'Cotton',
+    fabricClass: 'natural',
+    fill: ThreadLoopColors.cottonFill,
+    text: ThreadLoopColors.cottonText,
+    tint: ThreadLoopColors.cottonTint,
+  ),
+  polyester(
+    id: 'polyester',
+    label: 'Polyester',
+    fabricClass: 'synthetic',
+    fill: ThreadLoopColors.polyesterFill,
+    text: ThreadLoopColors.polyesterText,
+    tint: ThreadLoopColors.polyesterTint,
+  ),
+  viscose(
+    id: 'viscose',
+    label: 'Viscose',
+    fabricClass: 'natural',
+    fill: ThreadLoopColors.viscoseFill,
+    text: ThreadLoopColors.viscoseText,
+    tint: ThreadLoopColors.viscoseTint,
+  ),
+  blend(
+    id: 'blend',
+    label: 'Cotton-poly blend',
+    fabricClass: 'blend',
+    fill: ThreadLoopColors.blendFill,
+    text: ThreadLoopColors.blendText,
+    tint: ThreadLoopColors.blendTint,
+  ),
+  other(
+    id: 'other',
+    label: 'Other / mixed',
+    fabricClass: 'other',
+    fill: ThreadLoopColors.otherFill,
+    text: ThreadLoopColors.otherText,
+    tint: ThreadLoopColors.otherTint,
+  );
+
+  const FabricType({
+    required this.id,
+    required this.label,
+    required this.fabricClass,
+    required this.fill,
+    required this.text,
+    required this.tint,
+  });
+
+  final String id;
+  final String label;
+  final String fabricClass;
+  final Color fill;
+  final Color text;
+  final Color tint;
+
+  bool get isNatural => fabricClass == 'natural';
+}
+
+enum WasteCategory {
+  unsorted(label: 'Unsorted', rateInrPerKg: 22),
+  sortedNatural(label: 'Sorted · Natural', rateInrPerKg: 40),
+  sortedSynthetic(label: 'Sorted · Synthetic', rateInrPerKg: 25);
+
+  const WasteCategory({
+    required this.label,
+    required this.rateInrPerKg,
+  });
+
+  final String label;
+  final int rateInrPerKg;
+}
+
+/// Computes waste category per ThreadLoop Build Spec §5.1.
+WasteCategory computeWasteCategory({
+  required bool isSorted,
+  required double aiConfidence,
+  required FabricType fabric,
+}) {
+  if (!isSorted || aiConfidence < 0.6 || fabric == FabricType.other) {
+    return WasteCategory.unsorted;
+  }
+  return fabric.isNatural
+      ? WasteCategory.sortedNatural
+      : WasteCategory.sortedSynthetic;
+}
+
+enum PickupStatus {
+  booked('Booked'),
+  pooled('Pooled'),
+  dispatched('Dispatched'),
+  rejected('Rejected'),
+  cancelled('Cancelled');
+
+  const PickupStatus(this.label);
+  final String label;
+}
+
+class PickupItem {
+  PickupItem({
+    required this.id,
+    required this.sellerId,
+    required this.sellerName,
+    required this.address,
+    required this.fabric,
+    required this.declaredKg,
+    required this.aiSorted,
+    required this.aiConfidence,
+    required this.aiReason,
+    required this.category,
+    required this.rateInr,
+    required this.estInr,
+    required this.status,
+    required this.qrToken,
+    required this.createdAt,
+    this.lat,
+    this.lng,
+    this.customFabricName,
+    this.collectorName,
+    this.collectorPhone,
+    this.verifiedKg,
+    this.verifiedCategory,
+    this.finalInr,
+    this.verificationNote,
+  });
+
+  final String id;
+  final String sellerId;
+  final String sellerName;
+  String address;
+  FabricType fabric;
+  double declaredKg;
+  bool aiSorted;
+  final double aiConfidence;
+  final String aiReason;
+  WasteCategory category;
+  int rateInr;
+  int estInr;
+  PickupStatus status;
+  final String qrToken;
+  final DateTime createdAt;
+
+  double? lat;
+  double? lng;
+  String? customFabricName;
+  String? collectorName;
+  String? collectorPhone;
+  double? verifiedKg;
+  WasteCategory? verifiedCategory;
+  int? finalInr;
+  String? verificationNote;
+}
+
+enum PoolStatus {
+  open('Open'),
+  ready('Ready'),
+  dispatched('Dispatched'),
+  delivered('Delivered');
+
+  const PoolStatus(this.label);
+  final String label;
+}
+
+class PoolItem {
+  PoolItem({
+    required this.id,
+    required this.areaCell,
+    required this.category,
+    required this.pickupIds,
+    required this.totalKg,
+    required this.thresholdKg,
+    required this.status,
+    required this.qrToken,
+    this.recyclerAccepted,
+  });
+
+  final String id;
+  final String areaCell;
+  final WasteCategory category;
+  final List<String> pickupIds;
+  double totalKg;
+  final double thresholdKg;
+  PoolStatus status;
+  final String qrToken;
+  bool? recyclerAccepted;
+}
+
+class LotItem {
+  LotItem({
+    required this.id,
+    required this.poolId,
+    required this.kgReceived,
+    required this.kgRemaining,
+    required this.category,
+    required this.receivedAt,
+  });
+
+  final String id;
+  final String poolId;
+  final double kgReceived;
+  double kgRemaining;
+  final WasteCategory category;
+  final DateTime receivedAt;
+}
+
+class OutputBatch {
+  OutputBatch({
+    required this.id,
+    required this.lotId,
+    required this.kgUsed,
+    required this.outputType,
+    required this.outputKg,
+    required this.rejectKg,
+    required this.rejectDestination,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String lotId;
+  final double kgUsed;
+  final String outputType; // yarn | fabric | product
+  final double outputKg;
+  final double rejectKg;
+  final String rejectDestination;
+  final DateTime createdAt;
+}
+
+enum DonationStatus {
+  offered('Offered'),
+  accepted('Accepted'),
+  received('Received');
+
+  const DonationStatus(this.label);
+  final String label;
+}
+
+class DonationOffer {
+  DonationOffer({
+    required this.id,
+    required this.donorId,
+    required this.donorName,
+    required this.garmentType,
+    required this.sizes,
+    required this.quantityPieces,
+    required this.condition,
+    required this.status,
+    this.ngoName,
+    this.receiptCode,
+  });
+
+  final String id;
+  final String donorId;
+  final String donorName;
+  final String garmentType;
+  final String sizes;
+  final int quantityPieces;
+  final String condition;
+  DonationStatus status;
+  String? ngoName;
+  String? receiptCode;
+}

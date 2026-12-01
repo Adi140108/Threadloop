@@ -1,12 +1,33 @@
 name: threadloop_mobile
 description: ThreadLoop AI mobile application (Android-first, P1).
-publish_to_pub.dev: "none"
+publish_to: "none"
 version: 0.1.0+1
 
 environment:
   sdk: ">=3.0.0 <4.0.0"
 
-# Dependencies will be added during mobile implementation phase.
 dependencies:
   flutter:
     sdk: flutter
+  firebase_core: ^4.7.0
+  firebase_auth: ^6.4.0
+  cloud_firestore: ^6.3.0
+  google_sign_in: ^6.2.2
+  qr_flutter: ^4.1.0
+  geolocator: ^11.0.0
+  geocoding: ^3.0.0
+  url_launcher: ^6.2.6
+
+dependency_overrides:
+  geolocator_android: 4.5.5
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/logo.jpg
+    - assets/images/splash_wordmark.jpg
