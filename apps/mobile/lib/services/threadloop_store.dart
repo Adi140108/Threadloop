@@ -132,6 +132,7 @@ class ThreadLoopStore extends ChangeNotifier {
     donations.clear();
     collectors.clear();
     recyclers.clear();
+    adminNotifications.clear();
   }
 
   PickupItem _demoPickup({
