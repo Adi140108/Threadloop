@@ -117,32 +117,25 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Top bar: large wordmark logo on left, small Admin box at top right corner
+                        // Top bar: large unboxed wordmark logo on left, small Admin box at top right corner
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
-                            Container(
-                              height: 52,
-                              decoration: BoxDecoration(
-                                color: ThreadLoopColors.logoBg,
-                                borderRadius: BorderRadius.circular(
-                                  ThreadLoopRadii.md,
-                                ),
-                                border: Border.all(
-                                  color: ThreadLoopColors.mint300
-                                      .withOpacity(0.28),
-                                ),
-                              ),
-                              clipBehavior: Clip.antiAlias,
-                              child: AspectRatio(
-                                aspectRatio: 2.2,
-                                child: Image.asset(
-                                  'assets/images/splash_wordmark.jpg',
-                                  fit: BoxFit.cover,
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: SizedBox(
+                                  height: 68,
+                                  child: Image.asset(
+                                    'assets/images/logo_wordmark.png',
+                                    fit: BoxFit.contain,
+                                    alignment: Alignment.centerLeft,
+                                  ),
                                 ),
                               ),
                             ),
+                            const SizedBox(width: 12),
                             _AdminCornerBox(
                               onTap: () => _openRole(AppRole.admin),
                             ),

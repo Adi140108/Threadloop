@@ -1,8 +1,8 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/threadloop_models.dart';
+import '../../services/file_helper.dart';
 import '../../services/threadloop_store.dart';
 import '../../widgets/design_components.dart';
 import '../../widgets/shop_tab.dart';
@@ -1038,7 +1038,7 @@ class _InAppPdfViewerPageState extends State<_InAppPdfViewerPage> {
 
   Future<void> _loadPage(int index) async {
     final path = widget.pdfPath;
-    if (path == null || path.isEmpty || !File(path).existsSync()) {
+    if (path == null || path.isEmpty || !fileExistsSync(path)) {
       setState(() {
         _loading = false;
         _fallbackNote =

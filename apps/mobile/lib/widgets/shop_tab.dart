@@ -9,12 +9,13 @@ class ShopTab extends StatelessWidget {
   const ShopTab({super.key});
 
   Future<void> _openEcommerceWebsite(BuildContext context) async {
-    final uri = Uri.parse('https://threadloop.shop');
+    final uri = Uri.parse('https://threadloop-shop.vercel.app/');
     final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!launched && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Could not open E-Commerce Website (threadloop.shop)'),
+          content: Text(
+              'Could not open E-Commerce Website (threadloop-shop.vercel.app)'),
         ),
       );
     }

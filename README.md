@@ -103,72 +103,54 @@ Recyclers and NGOs are approved by admin after document checks (pollution-contro
 
 ---
 
+## Live deployments
+
+- **Operations & Logistics App (Flutter Web on Firebase Hosting):** https://threadloop-mys.web.app
+- **E-Commerce Storefront (Next.js on Vercel):** https://threadloop-shop.vercel.app/
+
+---
+
 ## Tech stack (free tiers only)
 
 | Layer | Choice |
 |---|---|
-| Website | **Next.js** (App Router, TypeScript) on **Vercel**, **Tailwind CSS** |
-| Mobile app | **Flutter** (Android first), for camera capture and QR scanning in the field |
-| API | Next.js route handlers in `/app/api` with the Firebase Admin SDK |
+| E-Commerce Website | **Next.js 16** (App Router, TypeScript) on **Vercel**, **Tailwind CSS v4** |
+| Mobile & Operations Web App | **Flutter** (Android + Web on **Firebase Hosting**) |
+| API | Next.js route handlers in `/app/api` with Firebase Admin SDK |
 | Database | **Cloud Firestore** (Spark plan) |
-| Auth | Firebase Auth (email + Google); phone OTP through an Indian OTP provider bridged with Firebase custom tokens |
-| Images | **Cloudinary** (signed uploads, `f_auto,q_auto`) |
-| Documents & PDFs | **Backblaze B2** through its S3 API (private bucket, presigned URLs) |
+| Auth | Firebase Auth (email + Google) |
+| Images | **Cloudinary** (signed uploads) |
+| Documents & PDFs | **Backblaze B2** + native Android `PdfRenderer` / Web in-app preview |
 | Vision | **Gemini API** (`@google/genai`), sorted vs mixed only |
-| Maps & routing | OpenStreetMap tiles (Leaflet) + **OSRM** |
-| Payments | **Razorpay** (test mode) with webhook signature checks |
-| Notifications | Firebase Cloud Messaging |
-| QR | `qrcode` (generate), `html5-qrcode` (web scan), `mobile_scanner` (Flutter) |
-| PDF | `pdf-lib` on the server (donation receipts, reports) |
-
-### Architecture
-
-```mermaid
-flowchart TB
-    subgraph Clients
-        W[Website · Next.js on Vercel<br/>shop · sell waste · portals · admin]
-        A[Mobile app · Flutter<br/>manufacturer · collector]
-    end
-    subgraph API["Vercel route handlers /api/*"]
-        R[auth · scan · price · pickups · pools · dispatch<br/>verify · lots · batches · products · checkout · trace]
-    end
-    W --> R
-    A --> R
-    R --> FS[(Firestore)]
-    R --> FA[Firebase Auth]
-    R --> G[Gemini]
-    R --> CL[Cloudinary]
-    R --> B2[Backblaze B2]
-    R --> O[OSRM]
-    R --> RZ[Razorpay]
-    R --> FCM[FCM]
-```
-
-- Every API call sends the Firebase ID token. The server verifies it and checks the role claim.
-- Clients read their own data straight from Firestore. **Every state change that matters (price, verification, pooling, lot receipt, batch, order) is written by the server**, never by the client.
-- Secrets live only on the server, never in client code or git.
-- Background jobs (pool expiry, monthly mass balance, impact snapshots) run on Vercel Cron.
+| Maps & routing | **OpenStreetMap** (`flutter_map`) + **OSRM** + Google Maps directions |
+| Payments | **Razorpay** (test mode) with signature verification |
+| QR | `qr_flutter` / `qrcode` (generate), `mobile_scanner` (Flutter) |
 
 ---
 
-## Project structure (planned)
+## Project structure
 
 ```
-threadloop/
-├── web/                         # Next.js (App Router, TS, Tailwind)
-│   ├── app/
-│   │   ├── (public)/  shop/  trace/[id]/  sell-waste/
-│   │   ├── dashboard/{manufacturer,recycler,ngo}/
-│   │   ├── collector/  admin/
-│   │   └── api/**/route.ts
-│   ├── lib/        # firebase, auth, pricing, pooling, qr, trace, osrm, gemini,
-│   │               # cloudinary, b2, razorpay, impact, validators (zod)
-│   ├── components/ # ui/ (generic) and loop/ (WeighSlip, PoolBar, TraceThread …)
-│   ├── scripts/seed.ts
-│   ├── firestore.rules  firestore.indexes.json  vercel.json
-├── mobile/                      # Flutter app (P1)
-├── DESIGN.md                    # design system
-├── DECISIONS.md                 # choices made during the build
+Threadloop/
+├── apps/
+│   ├── mobile/                  # Flutter app (Android + Flutter Web on Firebase Hosting)
+│   │   ├── lib/
+│   │   │   ├── core/            # Theme & ThreadLoopColors (DESIGN.md tokens)
+│   │   │   ├── features/        # manufacturer, recycler, collector, ngo, admin, auth
+│   │   │   ├── models/          # PickupItem, PoolItem, RecyclerLot, OutputBatch, etc.
+│   │   │   ├── services/        # ThreadLoopStore, BackblazeService, web-safe file_helper
+│   │   │   └── widgets/         # ShopTab, PickupMap, DesignComponents
+│   │   ├── web/                 # Flutter Web entry, favicon & Google Sign-In meta
+│   │   └── firebase.json        # Firebase Hosting config (threadloop-mys)
+│   └── web/                     # Next.js E-Commerce Website (Vercel: threadloop-shop.vercel.app)
+│       ├── src/app/(buyer)/     # shop, products, cart, checkout, orders, trace
+│       ├── src/app/(admin)/     # product approvals, categories, fabrics, transactions
+│       └── src/app/api/         # auth, products, orders, razorpay payments, receipts
+├── packages/
+│   └── shared/                  # Shared TS types, schemas, constants, validators
+├── infrastructure/
+│   └── firebase/                # Firestore security rules
+├── DESIGN.md                    # Design system
 └── README.md
 ```
 
@@ -176,17 +158,24 @@ threadloop/
 
 ## Getting started
 
-> The codebase is being built now. These steps describe the setup once `web/` lands.
-
-**Prerequisites:** Node.js 20+, a Firebase project (Spark plan), and free accounts for Cloudinary, Backblaze B2, Gemini API and Razorpay (test mode).
+### 1. Operations App (`apps/mobile` — Android & Flutter Web)
 
 ```bash
-git clone https://github.com/Adi140108/Threadloop.git
-cd Threadloop/web
+cd apps/mobile
+flutter pub get
+flutter run                      # Run on Android / Chrome
+flutter build web                # Build Flutter Web
+npx firebase-tools deploy --only hosting --project threadloop-mys
+```
+
+### 2. E-Commerce Website (`apps/web` — Next.js)
+
+**Prerequisites:** Node.js 20+, Firebase project (`threadloop-mys`), and Razorpay test keys.
+
+```bash
 npm install
-cp .env.example .env.local   # fill in the values below
-npm run seed                 # demo data: admin, collector, 3 units, recycler, NGO, rates
-npm run dev                  # http://localhost:3000
+cp apps/web/.env.example apps/web/.env   # Add Firebase, Razorpay (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET), etc.
+npm run dev:web                         # http://localhost:3000
 ```
 
 ### Environment variables

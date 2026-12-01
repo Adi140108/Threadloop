@@ -102,7 +102,21 @@ class ThreadLoopStore extends ChangeNotifier {
 
   Future<void> initFirebase() async {
     try {
-      await Firebase.initializeApp();
+      if (kIsWeb) {
+        await Firebase.initializeApp(
+          options: const FirebaseOptions(
+            apiKey: 'AIzaSyBAcgAb7uZdQQmSgc71D6f5eQKvNn-aJVg',
+            appId: '1:615395227042:web:ac9e21a9ab72481f44eefb',
+            messagingSenderId: '615395227042',
+            projectId: 'threadloop-mys',
+            authDomain: 'threadloop-mys.firebaseapp.com',
+            storageBucket: 'threadloop-mys.firebasestorage.app',
+            measurementId: 'G-1HX152EHB1',
+          ),
+        );
+      } else {
+        await Firebase.initializeApp();
+      }
       _firebaseReady = true;
     } catch (_) {
       _firebaseReady = false;
@@ -647,6 +661,23 @@ class ThreadLoopStore extends ChangeNotifier {
     required String password,
     required AppRole role,
   }) async {
+    if (role == AppRole.admin) {
+      if (email.trim().toLowerCase() == 'test@gmail.com' &&
+          password == '123456') {
+        _demoMode = false;
+        _currentRole = AppRole.admin;
+        _userId = 'admin-fixed';
+        _userName = 'ThreadLoop Admin';
+        _userOrg = 'ThreadLoop Operations';
+        _userEmail = 'test@gmail.com';
+        if (pickups.isEmpty && pools.isEmpty) {
+          _seedDemoData();
+        }
+        notifyListeners();
+        return null;
+      }
+      return 'Invalid admin email or password.';
+    }
     if (!_firebaseReady) {
       return 'Firebase is not connected yet. Use Bypass below.';
     }

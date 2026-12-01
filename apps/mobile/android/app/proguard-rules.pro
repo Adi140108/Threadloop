@@ -1,0 +1,4 @@
+-keep class io.flutter.plugins.** { *; }
+-keep class dev.flutter.pigeon.** { *; }
+-keep class com.google.firebase.** { *; }
+-keepattributes *Annotation*

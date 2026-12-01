@@ -298,7 +298,7 @@ class _AuthScreenState extends State<AuthScreen> {
             child: ListView(
               padding: const EdgeInsets.all(20),
               children: [
-                if (role == AppRole.collector)
+                if (role == AppRole.collector || role == AppRole.admin)
                   Container(
                     margin: const EdgeInsets.only(bottom: 14),
                     padding: const EdgeInsets.all(12),
@@ -307,9 +307,11 @@ class _AuthScreenState extends State<AuthScreen> {
                       borderRadius: BorderRadius.circular(ThreadLoopRadii.sm),
                       border: Border.all(color: ThreadLoopColors.mint100),
                     ),
-                    child: const Text(
-                      'Collector accounts are created by Admin. Sign in with the email and password given by Admin.',
-                      style: TextStyle(
+                    child: Text(
+                      role == AppRole.collector
+                          ? 'Collector accounts are created by Admin. Sign in with the email and password given by Admin.'
+                          : 'Admin sign in uses fixed credentials.',
+                      style: const TextStyle(
                         color: ThreadLoopColors.green700,
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
@@ -608,34 +610,38 @@ class _AuthScreenState extends State<AuthScreen> {
                   ),
                 ),
 
-                const SizedBox(height: 12),
-
-                // Google Sign-In / Register option
-                SizedBox(
-                  width: double.infinity,
-                  height: 50,
-                  child: OutlinedButton.icon(
-                    onPressed: _loading ? null : _signInWithGoogle,
-                    icon: const GoogleLogoIcon(size: 20),
-                    label: Text(
-                      _isRegister
-                          ? 'Register with Google'
-                          : 'Continue with Google',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
+                // Google Sign-In / Register option (not shown for Collector or Admin)
+                if (widget.role != AppRole.collector &&
+                    widget.role != AppRole.admin) ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: OutlinedButton.icon(
+                      onPressed: _loading ? null : _signInWithGoogle,
+                      icon: const GoogleLogoIcon(size: 20),
+                      label: Text(
+                        _isRegister
+                            ? 'Register with Google'
+                            : 'Continue with Google',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: ThreadLoopColors.ink,
-                      backgroundColor: ThreadLoopColors.white,
-                      side: const BorderSide(color: ThreadLoopColors.lineStrong),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(ThreadLoopRadii.sm),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: ThreadLoopColors.ink,
+                        backgroundColor: ThreadLoopColors.white,
+                        side: const BorderSide(
+                            color: ThreadLoopColors.lineStrong),
+                        shape: RoundedRectangleBorder(
+                          borderRadius:
+                              BorderRadius.circular(ThreadLoopRadii.sm),
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
 
                 const SizedBox(height: 12),
 
