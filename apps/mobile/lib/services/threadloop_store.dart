@@ -670,9 +670,7 @@ class ThreadLoopStore extends ChangeNotifier {
         _userName = 'ThreadLoop Admin';
         _userOrg = 'ThreadLoop Operations';
         _userEmail = 'test@gmail.com';
-        if (pickups.isEmpty && pools.isEmpty) {
-          _seedDemoData();
-        }
+        await _loadAccountDataFromFirestore('admin-fixed', AppRole.admin);
         notifyListeners();
         return null;
       }
