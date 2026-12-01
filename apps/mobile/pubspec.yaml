@@ -1,0 +1,12 @@
+name: threadloop_mobile
+description: ThreadLoop AI mobile application (Android-first, P1).
+publish_to_pub.dev: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+# Dependencies will be added during mobile implementation phase.
+dependencies:
+  flutter:
+    sdk: flutter
