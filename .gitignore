@@ -35,3 +35,25 @@ Thumbs.db
 *.swp
 .idea/
 .vscode/
+
+# Firebase Admin key (never commit)
+service-account.json
+**/service-account*.json
+.firebase/
+
+# local e2e test files
+**/.test-accounts.json
+**/.e2e-ids.json
+apps/mobile/build_apk.log
+
+# local snapshot of removed code (not for git)
+_archive/
+
+# Firebase Hosting build output (made by apps/web/scripts/build-hosting.mjs)
+functions/app/
+functions/node_modules/
+functions/.env
+functions/.env.local
+hosting/
+
+.vercel
