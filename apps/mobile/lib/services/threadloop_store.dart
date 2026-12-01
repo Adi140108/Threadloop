@@ -45,6 +45,15 @@ class ThreadLoopStore extends ChangeNotifier {
   double recyclerFreeCapacityKg = 1450;
   double recyclerMinLotKg = 100;
   int greenScore = 75;
+  String recyclerLicenseNo = 'TNPCB-TPR-2026-4412';
+  String recyclerLicensePdfName = 'tnpcb_consent.pdf';
+  String recyclerLicenseB2Key = 'recyclers/demo/tnpcb_consent.pdf';
+  List<RecyclerProduct> recyclerProductsMade = [
+    RecyclerProduct(name: 'Recycled Cotton Yarn', priceInr: 180),
+    RecyclerProduct(name: 'Recycled Poly-Cotton Fabric', priceInr: 240),
+  ];
+  String recyclerVerificationStatus = 'Pending';
+  final List<AdminNotificationItem> adminNotifications = [];
 
   // NGO state
   String ngoNeedsSummary = 'T-shirts, Kurtis · Sizes S, M, L';
@@ -56,6 +65,7 @@ class ThreadLoopStore extends ChangeNotifier {
   final List<LotItem> lots = [];
   final List<OutputBatch> batches = [];
   final List<DonationOffer> donations = [];
+  final List<CollectorAccount> collectors = [];
 
   Future<void> initFirebase() async {
     try {
@@ -73,6 +83,7 @@ class ThreadLoopStore extends ChangeNotifier {
     lots.clear();
     batches.clear();
     donations.clear();
+    collectors.clear();
   }
 
   void _seedDemoData() {
@@ -92,6 +103,7 @@ class ThreadLoopStore extends ChangeNotifier {
         category: WasteCategory.unsorted,
         rateInr: 22,
         estInr: 880,
+        distanceKm: 4.2,
         status: PickupStatus.pooled,
         collectorName: 'Karthik M.',
         collectorPhone: '+91 98422 11408',
@@ -111,6 +123,7 @@ class ThreadLoopStore extends ChangeNotifier {
         category: WasteCategory.sortedNatural,
         rateInr: 40,
         estInr: 1400,
+        distanceKm: 1.4,
         status: PickupStatus.booked,
         qrToken: 'TL-PK-1042-C3E9',
         createdAt: DateTime.now().subtract(const Duration(hours: 2)),
@@ -128,12 +141,10 @@ class ThreadLoopStore extends ChangeNotifier {
         category: WasteCategory.sortedSynthetic,
         rateInr: 25,
         estInr: 875,
-        status: PickupStatus.dispatched,
+        distanceKm: 2.7,
+        status: PickupStatus.pooled,
         collectorName: 'Karthik M.',
         collectorPhone: '+91 98422 11408',
-        verifiedKg: 34.5,
-        verifiedCategory: WasteCategory.sortedSynthetic,
-        finalInr: 863,
         qrToken: 'TL-PK-1043-9B11',
         createdAt: DateTime.now().subtract(const Duration(hours: 1)),
       ),
@@ -149,6 +160,8 @@ class ThreadLoopStore extends ChangeNotifier {
         thresholdKg: 100.0,
         status: PoolStatus.dispatched,
         qrToken: 'TL-POOL-501-F7D0',
+        rateInrPerKg: 22,
+        targetProduct: 'Recycled Cotton Yarn',
         recyclerAccepted: true,
       ),
       PoolItem(
@@ -160,25 +173,31 @@ class ThreadLoopStore extends ChangeNotifier {
         thresholdKg: 100.0,
         status: PoolStatus.ready,
         qrToken: 'TL-POOL-502-4A21',
+        rateInrPerKg: 40,
+        targetProduct: 'Recycled Combed Cotton Yarn',
         recyclerAccepted: null,
       ),
     ]);
 
     lots.add(
       LotItem(
-        id: 'LOT-208',
+        id: 'IN-BAT-208',
         poolId: 'PL-498',
         kgReceived: 108.0,
         kgRemaining: 18.0,
         category: WasteCategory.sortedNatural,
+        targetProduct: 'Recycled Cotton Yarn',
         receivedAt: DateTime.now().subtract(const Duration(days: 2)),
       ),
     );
 
     batches.add(
       OutputBatch(
-        id: 'BAT-904',
-        lotId: 'LOT-208',
+        id: 'OUT-BAT-904',
+        inputBatchNumber: 'IN-BAT-208',
+        outputBatchNumber: 'OUT-BAT-904',
+        itemMade: 'Recycled Cotton Yarn',
+        lotId: 'IN-BAT-208',
         kgUsed: 90.0,
         outputType: 'yarn',
         outputKg: 78.0,
@@ -198,6 +217,15 @@ class ThreadLoopStore extends ChangeNotifier {
         quantityPieces: 120,
         condition: 'New · Unsold export surplus',
         status: DonationStatus.offered,
+      ),
+    );
+
+    collectors.add(
+      CollectorAccount(
+        id: 'COL-01',
+        name: 'Karthik M.',
+        phone: '+91 98422 11408',
+        email: 'karthik@threadloop.in',
       ),
     );
   }
@@ -384,6 +412,10 @@ class ThreadLoopStore extends ChangeNotifier {
     required String address,
     required AppRole role,
     String? priorDisposal,
+    String? licenseNo,
+    String? licensePdfName,
+    String? licenseB2Key,
+    List<RecyclerProduct>? productsMade,
   }) async {
     if (!_firebaseReady) {
       return 'Firebase is not connected yet. Use Bypass below.';
@@ -396,7 +428,8 @@ class ThreadLoopStore extends ChangeNotifier {
       final uid = cred.user?.uid;
       if (uid == null) return 'Registration failed.';
       _userId = uid;
-      await FirebaseFirestore.instance.collection('users').doc(uid).set({
+      final db = FirebaseFirestore.instance;
+      await db.collection('users').doc(uid).set({
         'role': role.name,
         'name': name.trim(),
         'phone': phone.trim(),
@@ -404,11 +437,41 @@ class ThreadLoopStore extends ChangeNotifier {
         'orgName': orgName.trim(),
         'address': address.trim(),
         if (priorDisposal != null) 'priorDisposal': priorDisposal,
+        if (licenseNo != null) 'licenseNo': licenseNo.trim(),
+        if (licenseB2Key != null) 'licenseB2Key': licenseB2Key,
         'status': (role == AppRole.recycler || role == AppRole.ngo)
             ? 'pending'
             : 'approved',
         'createdAt': FieldValue.serverTimestamp(),
       });
+
+      if (role == AppRole.recycler) {
+        final cleanProducts = (productsMade ?? [])
+            .where((e) => e.name.trim().isNotEmpty)
+            .toList();
+        recyclerLicenseNo = (licenseNo ?? '').trim();
+        recyclerLicensePdfName = licensePdfName ?? '';
+        recyclerLicenseB2Key = licenseB2Key ?? '';
+        recyclerProductsMade = cleanProducts.isEmpty
+            ? [RecyclerProduct(name: 'Recycled Yarn', priceInr: 180)]
+            : cleanProducts;
+        recyclerVerificationStatus = 'Pending';
+
+        await db.collection('recyclerProfiles').doc(uid).set({
+          'licenseNo': recyclerLicenseNo,
+          'licensePdfName': recyclerLicensePdfName,
+          'licenseB2Key': recyclerLicenseB2Key,
+          'productsMade': recyclerProductsMade
+              .map((p) => {'name': p.name, 'priceInr': p.priceInr})
+              .toList(),
+          'capacityKgPerMonth': recyclerCapacityKg,
+          'freeCapacityKg': recyclerFreeCapacityKg,
+          'minLotKg': recyclerMinLotKg,
+          'greenScore': greenScore,
+          'verificationStatus': 'pending',
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
       _demoMode = false;
       _currentRole = role;
       _userName = name.trim();
@@ -704,7 +767,7 @@ class ThreadLoopStore extends ChangeNotifier {
   }
 
   // ---- Collector Actions ----
-  void verifyPickup({
+  void verifyPickupDetails({
     required PickupItem pickup,
     required double verifiedKg,
     required bool isSorted,
@@ -718,7 +781,6 @@ class ThreadLoopStore extends ChangeNotifier {
     pickup.verifiedCategory = verifiedCategory;
     pickup.finalInr = finalInr;
     pickup.verificationNote = note;
-    pickup.status = PickupStatus.dispatched;
 
     if (_firebaseReady && !_demoMode) {
       FirebaseFirestore.instance.collection('pickups').doc(pickup.id).update({
@@ -726,7 +788,47 @@ class ThreadLoopStore extends ChangeNotifier {
         'verifiedCategory': verifiedCategory.name,
         'finalPaise': finalInr * 100,
         if (note != null && note.isNotEmpty) 'verificationNote': note,
-        'status': PickupStatus.dispatched.name,
+      });
+    }
+    notifyListeners();
+  }
+
+  void approvePickupPayment(PickupItem pickup) {
+    pickup.paymentApproved = true;
+    if (_firebaseReady && !_demoMode) {
+      FirebaseFirestore.instance.collection('pickups').doc(pickup.id).update({
+        'paymentApproved': true,
+      });
+    }
+    notifyListeners();
+  }
+
+  void collectPickup(PickupItem pickup) {
+    pickup.status = PickupStatus.collected;
+
+    // Once collected from everyone, move waitingForDispatch pools -> dispatched (Receive Lot)
+    final activePickups = pickups.where((p) =>
+        p.status != PickupStatus.rejected &&
+        p.status != PickupStatus.cancelled);
+    final allCollected = activePickups.isNotEmpty &&
+        activePickups.every((p) => p.status == PickupStatus.collected);
+
+    if (allCollected) {
+      for (final pool in pools) {
+        if (pool.status == PoolStatus.waitingForDispatch) {
+          pool.status = PoolStatus.dispatched;
+          if (_firebaseReady && !_demoMode) {
+            FirebaseFirestore.instance.collection('pools').doc(pool.id).set({
+              'status': PoolStatus.dispatched.name,
+            }, SetOptions(merge: true));
+          }
+        }
+      }
+    }
+
+    if (_firebaseReady && !_demoMode) {
+      FirebaseFirestore.instance.collection('pickups').doc(pickup.id).update({
+        'status': PickupStatus.collected.name,
       });
     }
     notifyListeners();
@@ -747,54 +849,320 @@ class ThreadLoopStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---- Admin Collector Creation ----
+  Future<String?> createCollectorAccount({
+    required String name,
+    required String phone,
+    required String email,
+    required String password,
+  }) async {
+    final cleanEmail = email.trim();
+    final cleanName = name.trim();
+    final cleanPhone = phone.trim();
+    String uid = 'COL-${DateTime.now().millisecondsSinceEpoch % 10000}';
+
+    if (_firebaseReady && !_demoMode) {
+      FirebaseApp? helperApp;
+      try {
+        helperApp = await Firebase.initializeApp(
+          name: 'adminCollectorHelper',
+          options: Firebase.app().options,
+        );
+        final helperAuth = FirebaseAuth.instanceFor(app: helperApp);
+        final cred = await helperAuth.createUserWithEmailAndPassword(
+          email: cleanEmail,
+          password: password,
+        );
+        uid = cred.user?.uid ?? uid;
+        await FirebaseFirestore.instance.collection('users').doc(uid).set({
+          'role': AppRole.collector.name,
+          'name': cleanName,
+          'phone': cleanPhone,
+          'email': cleanEmail,
+          'orgName': 'Field Collector',
+          'status': 'approved',
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      } on FirebaseAuthException catch (e) {
+        return e.message ?? 'Could not create collector account.';
+      } catch (e) {
+        return e.toString();
+      } finally {
+        if (helperApp != null) {
+          await helperApp.delete();
+        }
+      }
+    }
+
+    collectors.insert(
+      0,
+      CollectorAccount(
+        id: uid,
+        name: cleanName,
+        phone: cleanPhone,
+        email: cleanEmail,
+      ),
+    );
+    notifyListeners();
+    return null;
+  }
+
   // ---- Recycler Actions ----
+  Future<void> updateRecyclerProfile({
+    required String name,
+    required String phone,
+    required String orgName,
+    required String address,
+    required String licenseNo,
+    required String licensePdfName,
+    required String licenseB2Key,
+    required List<RecyclerProduct> productsMade,
+    required double capacityKg,
+    required double minLotKg,
+  }) async {
+    _userName = name.trim();
+    _userPhone = phone.trim();
+    _userOrg = orgName.trim().isEmpty ? _userName : orgName.trim();
+    _userAddress = address.trim();
+    recyclerLicenseNo = licenseNo.trim();
+    recyclerLicensePdfName = licensePdfName;
+    recyclerLicenseB2Key = licenseB2Key;
+    recyclerProductsMade =
+        productsMade.where((e) => e.name.trim().isNotEmpty).toList();
+    recyclerCapacityKg = capacityKg;
+    recyclerMinLotKg = minLotKg;
+
+    if (_firebaseReady && !_demoMode && _userId.isNotEmpty) {
+      final db = FirebaseFirestore.instance;
+      await db.collection('users').doc(_userId).set({
+        'name': _userName,
+        'phone': _userPhone,
+        'orgName': _userOrg,
+        'address': _userAddress,
+        'licenseNo': recyclerLicenseNo,
+        'licenseB2Key': recyclerLicenseB2Key,
+      }, SetOptions(merge: true));
+      await db.collection('recyclerProfiles').doc(_userId).set({
+        'licenseNo': recyclerLicenseNo,
+        'licensePdfName': recyclerLicensePdfName,
+        'licenseB2Key': recyclerLicenseB2Key,
+        'productsMade': recyclerProductsMade
+            .map((p) => {'name': p.name.trim(), 'priceInr': p.priceInr})
+            .toList(),
+        'capacityKgPerMonth': recyclerCapacityKg,
+        'minLotKg': recyclerMinLotKg,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    }
+    notifyListeners();
+  }
+
   void respondToPool(PoolItem pool, bool accept) {
     pool.recyclerAccepted = accept;
-    if (accept && pool.status == PoolStatus.ready) {
-      pool.status = PoolStatus.dispatched;
+    if (accept) {
+      pool.status = PoolStatus.waitingForDispatch;
       recyclerFreeCapacityKg =
           (recyclerFreeCapacityKg - pool.totalKg).clamp(0, recyclerCapacityKg);
+      adminNotifications.insert(
+        0,
+        AdminNotificationItem(
+          id: 'NTF-${DateTime.now().millisecondsSinceEpoch % 10000}',
+          title: 'Pool ${pool.id} Accepted by Recycler',
+          subtitle: 'Waiting for collector QR scan & dispatch.',
+          createdAt: DateTime.now(),
+        ),
+      );
+    } else {
+      pool.status = PoolStatus.declined;
+      adminNotifications.insert(
+        0,
+        AdminNotificationItem(
+          id: 'NTF-${DateTime.now().millisecondsSinceEpoch % 10000}',
+          title: 'Pool ${pool.id} Declined',
+          subtitle: '${pool.areaCell} · Needs reassignment.',
+          createdAt: DateTime.now(),
+        ),
+      );
+    }
+    if (_firebaseReady && !_demoMode) {
+      FirebaseFirestore.instance.collection('pools').doc(pool.id).set({
+        'status': pool.status.name,
+        'recyclerAccepted': accept,
+      }, SetOptions(merge: true));
     }
     notifyListeners();
   }
 
   LotItem receivePoolAtGate(PoolItem pool, double kgReceived) {
     pool.status = PoolStatus.delivered;
+    final id = 'IN-BAT-${209 + lots.length}';
     final lot = LotItem(
-      id: 'LOT-${209 + lots.length}',
+      id: id,
       poolId: pool.id,
       kgReceived: kgReceived,
       kgRemaining: kgReceived,
       category: pool.category,
+      targetProduct: pool.targetProduct,
       receivedAt: DateTime.now(),
     );
     lots.insert(0, lot);
+    adminNotifications.insert(
+      0,
+      AdminNotificationItem(
+        id: 'NTF-${DateTime.now().millisecondsSinceEpoch % 10000}',
+        title: 'Input Batch $id Received',
+        subtitle:
+            'From ${pool.id} · ${kgReceived.toStringAsFixed(1)} kg · ${pool.targetProduct}',
+        createdAt: DateTime.now(),
+      ),
+    );
+    if (_firebaseReady && !_demoMode) {
+      FirebaseFirestore.instance.collection('pools').doc(pool.id).set({
+        'status': PoolStatus.delivered.name,
+      }, SetOptions(merge: true));
+      FirebaseFirestore.instance.collection('lots').doc(id).set({
+        'poolId': pool.id,
+        'recyclerId': _userId,
+        'kgReceived': kgReceived,
+        'targetProduct': pool.targetProduct,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    }
     notifyListeners();
     return lot;
   }
 
-  OutputBatch recordBatch({
-    required LotItem lot,
-    required double kgUsed,
-    required String outputType,
-    required double outputKg,
-    required double rejectKg,
-    required String rejectDestination,
+  /// Resolves the Admin-selected itemMade for a given input batch/lot number.
+  String itemMadeForInputBatch(String inputBatchNumber) {
+    final clean = inputBatchNumber.trim().toUpperCase();
+    for (final lot in lots) {
+      if (lot.id.toUpperCase() == clean || lot.poolId.toUpperCase() == clean) {
+        return lot.targetProduct;
+      }
+    }
+    for (final pool in pools) {
+      if (pool.id.toUpperCase() == clean) {
+        return pool.targetProduct;
+      }
+    }
+    if (pools.isNotEmpty) {
+      return pools.first.targetProduct;
+    }
+    return recyclerProductsMade.isNotEmpty
+        ? recyclerProductsMade.first.name
+        : 'Recycled Cotton Yarn';
+  }
+
+  OutputBatch generateOutputBatch({
+    required String inputBatchNumber,
+    required String itemMade,
+    required double quantityGenerated,
+    String quantityUnit = 'kg',
   }) {
-    lot.kgRemaining = (lot.kgRemaining - kgUsed).clamp(0, lot.kgReceived);
+    final numSuffix = 905 + batches.length;
+    final outNo = 'OUT-BAT-$numSuffix';
+    final unitSuffix = quantityUnit == 'kg' ? 'kg' : 'pcs';
     final batch = OutputBatch(
-      id: 'BAT-${905 + batches.length}',
-      lotId: lot.id,
-      kgUsed: kgUsed,
-      outputType: outputType,
-      outputKg: outputKg,
-      rejectKg: rejectKg,
-      rejectDestination: rejectDestination,
+      id: outNo,
+      inputBatchNumber: inputBatchNumber.trim(),
+      outputBatchNumber: outNo,
+      itemMade: itemMade,
+      lotId: inputBatchNumber.trim(),
+      kgUsed: quantityGenerated,
+      outputType: 'product',
+      outputKg: quantityGenerated,
+      quantityUnit: quantityUnit,
+      rejectKg: 0,
+      rejectDestination: 'Authorised handler',
       createdAt: DateTime.now(),
     );
     batches.insert(0, batch);
+    adminNotifications.insert(
+      0,
+      AdminNotificationItem(
+        id: 'NTF-${DateTime.now().millisecondsSinceEpoch % 10000}',
+        title: 'Output Batch $outNo Generated',
+        subtitle:
+            'Input: ${batch.inputBatchNumber} · $itemMade · ${quantityGenerated.toStringAsFixed(1)} $unitSuffix',
+        createdAt: DateTime.now(),
+      ),
+    );
+    if (_firebaseReady && !_demoMode) {
+      FirebaseFirestore.instance.collection('batches').doc(batch.id).set({
+        'recyclerId': _userId,
+        'inputBatchNumber': batch.inputBatchNumber,
+        'outputBatchNumber': batch.outputBatchNumber,
+        'itemMade': batch.itemMade,
+        'outputKg': quantityGenerated,
+        'quantityUnit': quantityUnit,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    }
     notifyListeners();
     return batch;
+  }
+
+  void markBatchCollected(OutputBatch batch) {
+    batch.collected = true;
+    adminNotifications.insert(
+      0,
+      AdminNotificationItem(
+        id: 'NTF-${DateTime.now().millisecondsSinceEpoch % 10000}',
+        title: 'Output Batch ${batch.outputBatchNumber} Collected',
+        subtitle: '${batch.itemMade} marked collected.',
+        createdAt: DateTime.now(),
+      ),
+    );
+    if (_firebaseReady && !_demoMode) {
+      FirebaseFirestore.instance.collection('batches').doc(batch.id).set({
+        'collected': true,
+      }, SetOptions(merge: true));
+    }
+    notifyListeners();
+  }
+
+  PoolItem createPoolByAdmin({
+    required String areaCell,
+    required WasteCategory category,
+    required double totalKg,
+    required double thresholdKg,
+    required int rateInrPerKg,
+    required String targetProduct,
+  }) {
+    final id = 'PL-${503 + pools.length}';
+    final pool = PoolItem(
+      id: id,
+      areaCell: areaCell.trim(),
+      category: category,
+      pickupIds: const [],
+      totalKg: totalKg,
+      thresholdKg: thresholdKg,
+      status: PoolStatus.ready,
+      qrToken: 'TL-POOL-$id',
+      rateInrPerKg: rateInrPerKg,
+      targetProduct: targetProduct.trim(),
+      recyclerAccepted: null,
+    );
+    pools.insert(0, pool);
+    if (_firebaseReady && !_demoMode) {
+      FirebaseFirestore.instance.collection('pools').doc(id).set({
+        'areaCell': pool.areaCell,
+        'category': category.name,
+        'totalKg': totalKg,
+        'thresholdKg': thresholdKg,
+        'rateInrPerKg': rateInrPerKg,
+        'targetProduct': pool.targetProduct,
+        'status': PoolStatus.ready.name,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    }
+    notifyListeners();
+    return pool;
+  }
+
+  void setRecyclerVerificationStatus(String status) {
+    recyclerVerificationStatus = status;
+    notifyListeners();
   }
 
   // ---- NGO Actions ----

@@ -1,5 +1,8 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
+import '../../models/threadloop_models.dart';
+import '../../services/backblaze_service.dart';
 import '../../services/threadloop_store.dart';
 import '../../widgets/design_components.dart';
 import '../../widgets/forest_band_background.dart';
@@ -30,6 +33,15 @@ class _AuthScreenState extends State<AuthScreen> {
   final _phoneCtrl = TextEditingController();
   final _orgCtrl = TextEditingController();
   final _addressCtrl = TextEditingController();
+  final _licenseCtrl = TextEditingController();
+  final List<TextEditingController> _productCtrls = [
+    TextEditingController(),
+  ];
+  final List<TextEditingController> _productPriceCtrls = [
+    TextEditingController(),
+  ];
+  String? _licensePdfName;
+  String? _licenseB2Key;
   String _priorDisposal = 'burnt';
 
   @override
@@ -40,7 +52,35 @@ class _AuthScreenState extends State<AuthScreen> {
     _phoneCtrl.dispose();
     _orgCtrl.dispose();
     _addressCtrl.dispose();
+    _licenseCtrl.dispose();
+    for (final c in _productCtrls) {
+      c.dispose();
+    }
+    for (final c in _productPriceCtrls) {
+      c.dispose();
+    }
     super.dispose();
+  }
+
+  Future<void> _pickLicensePdf() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf'],
+    );
+    if (result == null || result.files.isEmpty) return;
+    final picked = result.files.first;
+    final path = picked.path;
+    if (path == null) return;
+    final uploaded = await BackblazeService.prepareOrUploadLicensePdf(
+      filePath: path,
+      fileName: picked.name,
+      userId: 'reg_${DateTime.now().millisecondsSinceEpoch}',
+    );
+    if (!mounted) return;
+    setState(() {
+      _licensePdfName = uploaded.fileName;
+      _licenseB2Key = uploaded.b2Key;
+    });
   }
 
   void _navigateToWorkspace() {
@@ -76,6 +116,21 @@ class _AuthScreenState extends State<AuthScreen> {
         role: widget.role,
         priorDisposal:
             widget.role == AppRole.manufacturer ? _priorDisposal : null,
+        licenseNo:
+            widget.role == AppRole.recycler ? _licenseCtrl.text : null,
+        licensePdfName:
+            widget.role == AppRole.recycler ? _licensePdfName : null,
+        licenseB2Key:
+            widget.role == AppRole.recycler ? _licenseB2Key : null,
+        productsMade: widget.role == AppRole.recycler
+            ? List.generate(
+                _productCtrls.length,
+                (i) => RecyclerProduct(
+                  name: _productCtrls[i].text,
+                  priceInr: int.tryParse(_productPriceCtrls[i].text.trim()) ?? 0,
+                ),
+              )
+            : null,
       );
     } else {
       err = await store.signInWithEmail(
@@ -227,40 +282,60 @@ class _AuthScreenState extends State<AuthScreen> {
             child: ListView(
               padding: const EdgeInsets.all(20),
               children: [
-                // Login / Register toggle
-                Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: ThreadLoopColors.white,
-                    borderRadius: BorderRadius.circular(ThreadLoopRadii.sm),
-                    border: Border.all(color: ThreadLoopColors.line),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _ModeTab(
-                          label: 'Login',
-                          selected: !_isRegister,
-                          onTap: () => setState(() {
-                            _isRegister = false;
-                            _error = null;
-                          }),
-                        ),
+                if (role == AppRole.collector)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: ThreadLoopColors.mint50,
+                      borderRadius: BorderRadius.circular(ThreadLoopRadii.sm),
+                      border: Border.all(color: ThreadLoopColors.mint100),
+                    ),
+                    child: const Text(
+                      'Collector accounts are created by Admin. Sign in with the email and password given by Admin.',
+                      style: TextStyle(
+                        color: ThreadLoopColors.green700,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
                       ),
-                      Expanded(
-                        child: _ModeTab(
-                          label: 'Register',
-                          selected: _isRegister,
-                          onTap: () => setState(() {
-                            _isRegister = true;
-                            _error = null;
-                          }),
+                    ),
+                  )
+                else ...[
+                  // Login / Register toggle
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: ThreadLoopColors.white,
+                      borderRadius: BorderRadius.circular(ThreadLoopRadii.sm),
+                      border: Border.all(color: ThreadLoopColors.line),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _ModeTab(
+                            label: 'Login',
+                            selected: !_isRegister,
+                            onTap: () => setState(() {
+                              _isRegister = false;
+                              _error = null;
+                            }),
+                          ),
                         ),
-                      ),
-                    ],
+                        Expanded(
+                          child: _ModeTab(
+                            label: 'Register',
+                            selected: _isRegister,
+                            onTap: () => setState(() {
+                              _isRegister = true;
+                              _error = null;
+                            }),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 16),
+                  const SizedBox(height: 16),
+                ],
 
                 if (!firebaseReady)
                   Container(
@@ -353,6 +428,118 @@ class _AuthScreenState extends State<AuthScreen> {
                       },
                     ),
                     const SizedBox(height: 12),
+                  ],
+                  if (role == AppRole.recycler) ...[
+                    _field(_licenseCtrl, 'Recycling / Pollution License Number'),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: ThreadLoopColors.white,
+                        borderRadius:
+                            BorderRadius.circular(ThreadLoopRadii.sm),
+                        border: Border.all(color: ThreadLoopColors.lineStrong),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.picture_as_pdf_outlined,
+                              color: ThreadLoopColors.green700),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _licensePdfName ?? 'License PDF (Backblaze B2)',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                if (_licenseB2Key != null)
+                                  Text(
+                                    'B2: $_licenseB2Key',
+                                    style: const TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 11,
+                                      color: ThreadLoopColors.green700,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _pickLicensePdf,
+                            child: Text(_licensePdfName == null
+                                ? 'Upload PDF'
+                                : 'Change'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Products made',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: ThreadLoopColors.ink,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Add another product',
+                          onPressed: () {
+                            setState(() {
+                              _productCtrls.add(TextEditingController());
+                              _productPriceCtrls.add(TextEditingController());
+                            });
+                          },
+                          icon: const Icon(Icons.add_circle_outline,
+                              color: ThreadLoopColors.green700),
+                        ),
+                      ],
+                    ),
+                    for (int i = 0; i < _productCtrls.length; i++) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              flex: 2,
+                              child: _field(
+                                _productCtrls[i],
+                                'Product ${i + 1} (e.g. Yarn)',
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              flex: 1,
+                              child: _field(
+                                _productPriceCtrls[i],
+                                'Price ₹',
+                                keyboardType: TextInputType.number,
+                              ),
+                            ),
+                            if (_productCtrls.length > 1)
+                              IconButton(
+                                onPressed: () {
+                                  setState(() {
+                                    _productCtrls[i].dispose();
+                                    _productPriceCtrls[i].dispose();
+                                    _productCtrls.removeAt(i);
+                                    _productPriceCtrls.removeAt(i);
+                                  });
+                                },
+                                icon: const Icon(Icons.remove_circle_outline,
+                                    color: ThreadLoopColors.problemText),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ],
 

@@ -94,6 +94,7 @@ enum PickupStatus {
   booked('Booked'),
   pooled('Pooled'),
   dispatched('Dispatched'),
+  collected('Collected'),
   rejected('Rejected'),
   cancelled('Cancelled');
 
@@ -120,12 +121,14 @@ class PickupItem {
     required this.createdAt,
     this.lat,
     this.lng,
+    this.distanceKm = 2.5,
     this.customFabricName,
     this.collectorName,
     this.collectorPhone,
     this.verifiedKg,
     this.verifiedCategory,
     this.finalInr,
+    this.paymentApproved = false,
     this.verificationNote,
   });
 
@@ -147,23 +150,63 @@ class PickupItem {
 
   double? lat;
   double? lng;
+  double distanceKm;
   String? customFabricName;
   String? collectorName;
   String? collectorPhone;
   double? verifiedKg;
   WasteCategory? verifiedCategory;
   int? finalInr;
+  bool paymentApproved;
   String? verificationNote;
+}
+
+class CollectorAccount {
+  CollectorAccount({
+    required this.id,
+    required this.name,
+    required this.phone,
+    required this.email,
+  });
+
+  final String id;
+  final String name;
+  final String phone;
+  final String email;
 }
 
 enum PoolStatus {
   open('Open'),
   ready('Ready'),
+  waitingForDispatch('Waiting for Dispatch'),
   dispatched('Dispatched'),
+  declined('Declined'),
   delivered('Delivered');
 
   const PoolStatus(this.label);
   final String label;
+}
+
+class RecyclerProduct {
+  RecyclerProduct({required this.name, required this.priceInr});
+  String name;
+  int priceInr;
+}
+
+class AdminNotificationItem {
+  AdminNotificationItem({
+    required this.id,
+    required this.title,
+    required this.subtitle,
+    required this.createdAt,
+    this.read = false,
+  });
+
+  final String id;
+  final String title;
+  final String subtitle;
+  final DateTime createdAt;
+  bool read;
 }
 
 class PoolItem {
@@ -176,6 +219,8 @@ class PoolItem {
     required this.thresholdKg,
     required this.status,
     required this.qrToken,
+    required this.rateInrPerKg,
+    required this.targetProduct,
     this.recyclerAccepted,
   });
 
@@ -187,6 +232,8 @@ class PoolItem {
   final double thresholdKg;
   PoolStatus status;
   final String qrToken;
+  int rateInrPerKg;
+  String targetProduct;
   bool? recyclerAccepted;
 }
 
@@ -197,6 +244,7 @@ class LotItem {
     required this.kgReceived,
     required this.kgRemaining,
     required this.category,
+    required this.targetProduct,
     required this.receivedAt,
   });
 
@@ -205,12 +253,16 @@ class LotItem {
   final double kgReceived;
   double kgRemaining;
   final WasteCategory category;
+  final String targetProduct;
   final DateTime receivedAt;
 }
 
 class OutputBatch {
   OutputBatch({
     required this.id,
+    required this.inputBatchNumber,
+    required this.outputBatchNumber,
+    required this.itemMade,
     required this.lotId,
     required this.kgUsed,
     required this.outputType,
@@ -218,13 +270,20 @@ class OutputBatch {
     required this.rejectKg,
     required this.rejectDestination,
     required this.createdAt,
+    this.quantityUnit = 'kg',
+    this.collected = false,
   });
 
   final String id;
+  final String inputBatchNumber;
+  final String outputBatchNumber;
+  final String itemMade;
   final String lotId;
   final double kgUsed;
   final String outputType; // yarn | fabric | product
   final double outputKg;
+  final String quantityUnit; // kg | qty
+  bool collected;
   final double rejectKg;
   final String rejectDestination;
   final DateTime createdAt;

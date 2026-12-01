@@ -1,6 +1,8 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/threadloop_models.dart';
+import '../../services/backblaze_service.dart';
 import '../../services/threadloop_store.dart';
 import '../../widgets/design_components.dart';
 
@@ -34,7 +36,7 @@ class _RecyclerHomeScreenState extends State<RecyclerHomeScreen> {
                       fontSize: 16, fontWeight: FontWeight.w700),
                 ),
                 Text(
-                  'Recycler · Green Score ${store.greenScore}/100',
+                  'Recycler · ${store.recyclerVerificationStatus} · Score ${store.greenScore}/100',
                   style: const TextStyle(
                       fontSize: 12, color: ThreadLoopColors.mist),
                 ),
@@ -53,10 +55,10 @@ class _RecyclerHomeScreenState extends State<RecyclerHomeScreen> {
           ),
           body: IndexedStack(
             index: _tabIndex,
-            children: const [
+            children: [
               _PoolsAndGateTab(),
-              _LotsAndBatchesTab(),
-              _MassBalanceTab(),
+              _BatchesTab(),
+              _RecyclerProfileTab(),
             ],
           ),
           bottomNavigationBar: NavigationBar(
@@ -78,10 +80,10 @@ class _RecyclerHomeScreenState extends State<RecyclerHomeScreen> {
                 label: 'Batches',
               ),
               NavigationDestination(
-                icon: Icon(Icons.balance_outlined),
+                icon: Icon(Icons.person_outline),
                 selectedIcon:
-                    Icon(Icons.balance, color: ThreadLoopColors.green700),
-                label: 'Mass Balance',
+                    Icon(Icons.person, color: ThreadLoopColors.green700),
+                label: 'Profile',
               ),
             ],
           ),
@@ -92,153 +94,266 @@ class _RecyclerHomeScreenState extends State<RecyclerHomeScreen> {
 }
 
 class _PoolsAndGateTab extends StatelessWidget {
-  const _PoolsAndGateTab();
+  StatusTone _poolTone(PoolStatus status) => switch (status) {
+        PoolStatus.open => StatusTone.idle,
+        PoolStatus.ready => StatusTone.attention,
+        PoolStatus.waitingForDispatch => StatusTone.attention,
+        PoolStatus.dispatched => StatusTone.progress,
+        PoolStatus.declined => StatusTone.problem,
+        PoolStatus.delivered => StatusTone.ok,
+      };
 
   @override
   Widget build(BuildContext context) {
     final store = ThreadLoopStore.instance;
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Container(
+    return AnimatedBuilder(
+      animation: store,
+      builder: (context, _) {
+        // Delivered and declined pools disappear from Pools & Gate
+        final activePools = store.pools
+            .where((p) =>
+                p.status != PoolStatus.delivered &&
+                p.status != PoolStatus.declined)
+            .toList();
+
+        return ListView(
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: ThreadLoopColors.forest900,
-            borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('FREE CAPACITY',
-                        style: TextStyle(
-                            color: ThreadLoopColors.mist, fontSize: 11)),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${store.recyclerFreeCapacityKg.toStringAsFixed(0)} kg',
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        color: ThreadLoopColors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: ThreadLoopColors.forest900,
+                borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
               ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('MIN LOT',
-                        style: TextStyle(
-                            color: ThreadLoopColors.mist, fontSize: 11)),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${store.recyclerMinLotKg.toStringAsFixed(0)} kg',
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        color: ThreadLoopColors.mint300,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        const Text(
-          'Offered & incoming pools',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 8),
-        ...store.pools.map((pool) {
-          return Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: ThreadLoopColors.white,
-              borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
-              border: Border.all(color: ThreadLoopColors.line),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '${pool.id} · ${pool.areaCell}',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    StatusChip(
-                      label: pool.status.label,
-                      tone: pool.status == PoolStatus.delivered
-                          ? StatusTone.ok
-                          : StatusTone.progress,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(pool.category.label,
-                    style: const TextStyle(
-                        color: ThreadLoopColors.muted, fontSize: 13)),
-                const SizedBox(height: 10),
-                PoolBar(
-                  totalKg: pool.totalKg,
-                  thresholdKg: pool.thresholdKg,
-                  color: ThreadLoopColors.green600,
-                ),
-                const SizedBox(height: 12),
-                if (pool.status == PoolStatus.ready &&
-                    pool.recyclerAccepted == null)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => store.respondToPool(pool, false),
-                          child: const Text('Decline'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: FilledButton(
-                          onPressed: () => store.respondToPool(pool, true),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: ThreadLoopColors.green700,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('FREE CAPACITY',
+                            style: TextStyle(
+                                color: ThreadLoopColors.mist, fontSize: 11)),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${store.recyclerFreeCapacityKg.toStringAsFixed(0)} kg',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            color: ThreadLoopColors.white,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
                           ),
-                          child: const Text('Accept Pool'),
                         ),
-                      ),
-                    ],
-                  )
-                else if (pool.status == PoolStatus.dispatched)
-                  SizedBox(
-                    width: double.infinity,
-                    height: 46,
-                    child: FilledButton.icon(
-                      onPressed: () => _openGateReceiveDialog(context, pool),
-                      icon: const Icon(Icons.qr_code_scanner, size: 18),
-                      label: const Text('Gate Scan · Receive Lot'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: ThreadLoopColors.green700,
-                      ),
+                      ],
                     ),
                   ),
-              ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('MIN LOT',
+                            style: TextStyle(
+                                color: ThreadLoopColors.mist, fontSize: 11)),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${store.recyclerMinLotKg.toStringAsFixed(0)} kg',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            color: ThreadLoopColors.mint300,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-          );
-        }),
-      ],
+            const SizedBox(height: 16),
+            const Text(
+              'Offered & incoming pools',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            if (activePools.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: ThreadLoopColors.white,
+                  borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+                  border: Border.all(color: ThreadLoopColors.line),
+                ),
+                child: const Text(
+                  'All pools received. Check the Batches tab to process your input batches.',
+                  style: TextStyle(color: ThreadLoopColors.muted),
+                ),
+              )
+            else
+              ...activePools.map((pool) {
+                final isDeclined = pool.status == PoolStatus.declined;
+                final canRespond =
+                    pool.recyclerAccepted == null && !isDeclined;
+                final isWaitingForDispatch =
+                    pool.status == PoolStatus.waitingForDispatch;
+                final canReceive = pool.status == PoolStatus.dispatched;
+
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: ThreadLoopColors.white,
+                    borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+                    border: Border.all(color: ThreadLoopColors.line),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${pool.id} · ${pool.areaCell}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          StatusChip(
+                            label: pool.status.label,
+                            tone: _poolTone(pool.status),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${pool.category.label} · ${pool.targetProduct}',
+                        style: const TextStyle(
+                            color: ThreadLoopColors.muted, fontSize: 13),
+                      ),
+                      const SizedBox(height: 10),
+                      PoolBar(
+                        totalKg: pool.totalKg,
+                        thresholdKg: pool.thresholdKg,
+                        color: isDeclined
+                            ? ThreadLoopColors.problemText
+                            : ThreadLoopColors.green600,
+                      ),
+                      if (canRespond) ...[
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: () {
+                                  showDialog<void>(
+                                    context: context,
+                                    builder: (dCtx) => AlertDialog(
+                                      title: Text('Decline ${pool.id}?'),
+                                      content: Text(
+                                        'Are you sure you want to decline pool ${pool.id} (${pool.areaCell})? It will be sent back to Admin.',
+                                      ),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: () =>
+                                              Navigator.of(dCtx).pop(),
+                                          child: const Text('Cancel'),
+                                        ),
+                                        FilledButton(
+                                          onPressed: () {
+                                            Navigator.of(dCtx).pop();
+                                            store.respondToPool(pool, false);
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                    'Pool ${pool.id} declined'),
+                                              ),
+                                            );
+                                          },
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor:
+                                                ThreadLoopColors.problemText,
+                                          ),
+                                          child: const Text('Confirm Decline'),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: ThreadLoopColors.problemText,
+                                  side: const BorderSide(
+                                      color: ThreadLoopColors.problemText),
+                                ),
+                                child: const Text('Decline'),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: FilledButton(
+                                onPressed: () {
+                                  store.respondToPool(pool, true);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Accepted ${pool.id} · Waiting for collector dispatch',
+                                      ),
+                                    ),
+                                  );
+                                },
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: ThreadLoopColors.green700,
+                                ),
+                                child: const Text('Accept Pool'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ] else if (isWaitingForDispatch) ...[
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 46,
+                          child: OutlinedButton.icon(
+                            onPressed: null,
+                            icon: const Icon(Icons.hourglass_top, size: 18),
+                            label: const Text('Waiting for Dispatch'),
+                            style: OutlinedButton.styleFrom(
+                              disabledForegroundColor:
+                                  ThreadLoopColors.attentionText,
+                              side: const BorderSide(
+                                  color: ThreadLoopColors.lineStrong),
+                            ),
+                          ),
+                        ),
+                      ] else if (canReceive) ...[
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 46,
+                          child: FilledButton.icon(
+                            onPressed: () =>
+                                _openReceiveLotDialog(context, pool),
+                            icon: const Icon(Icons.inventory_outlined, size: 18),
+                            label: const Text('Receive Lot'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: ThreadLoopColors.green700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              }),
+          ],
+        );
+      },
     );
   }
 
-  void _openGateReceiveDialog(BuildContext context, PoolItem pool) {
+  void _openReceiveLotDialog(BuildContext context, PoolItem pool) {
     double kg = pool.totalKg;
     showModalBottomSheet<void>(
       context: context,
@@ -256,15 +371,18 @@ class _PoolsAndGateTab extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Gate Scan · ${pool.id}',
+                  Text('Receive Lot · ${pool.id}',
                       style: const TextStyle(
                           fontSize: 18, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 4),
-                  Text('Pool QR: ${pool.qrToken}',
-                      style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 12,
-                          color: ThreadLoopColors.muted)),
+                  Text(
+                    'Item: ${pool.targetProduct}',
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      color: ThreadLoopColors.muted,
+                    ),
+                  ),
                   const SizedBox(height: 14),
                   KgStepper(
                     value: kg,
@@ -276,18 +394,19 @@ class _PoolsAndGateTab extends StatelessWidget {
                     height: 52,
                     child: FilledButton(
                       onPressed: () {
-                        final lot =
-                            ThreadLoopStore.instance.receivePoolAtGate(pool, kg);
+                        final lot = ThreadLoopStore.instance
+                            .receivePoolAtGate(pool, kg);
                         Navigator.of(context).pop();
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
-                              content: Text(
-                                  'Lot ${lot.id} created (${lot.kgReceived.toStringAsFixed(1)} kg)')),
+                            content: Text(
+                                'Input Batch ${lot.id} received (${lot.kgReceived.toStringAsFixed(1)} kg)'),
+                          ),
                         );
                       },
                       style: FilledButton.styleFrom(
                           backgroundColor: ThreadLoopColors.green700),
-                      child: const Text('Confirm Gate Receipt & Create Lot'),
+                      child: const Text('Confirm Receive Lot'),
                     ),
                   ),
                 ],
@@ -300,233 +419,686 @@ class _PoolsAndGateTab extends StatelessWidget {
   }
 }
 
-class _LotsAndBatchesTab extends StatefulWidget {
-  const _LotsAndBatchesTab();
-
+class _BatchesTab extends StatefulWidget {
   @override
-  State<_LotsAndBatchesTab> createState() => _LotsAndBatchesTabState();
+  State<_BatchesTab> createState() => _BatchesTabState();
 }
 
-class _LotsAndBatchesTabState extends State<_LotsAndBatchesTab> {
-  String _outputType = 'yarn';
-  final _usedCtrl = TextEditingController(text: '15');
-  final _outCtrl = TextEditingController(text: '13');
-  final _rejectCtrl = TextEditingController(text: '2');
-  final _destCtrl =
-      TextEditingController(text: 'Authorised co-processing handler');
+class _BatchesTabState extends State<_BatchesTab> {
+  String? _selectedInputBatchId;
+  final _qtyCtrl = TextEditingController();
 
   @override
   void dispose() {
-    _usedCtrl.dispose();
-    _outCtrl.dispose();
-    _rejectCtrl.dispose();
-    _destCtrl.dispose();
+    _qtyCtrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final store = ThreadLoopStore.instance;
-    final availableLots =
-        store.lots.where((l) => l.kgRemaining > 0).toList();
+    return AnimatedBuilder(
+      animation: store,
+      builder: (context, _) {
+        final usedInputBatches = store.batches
+            .map((b) => b.inputBatchNumber.trim().toUpperCase())
+            .toSet();
+        final lots = store.lots
+            .where((l) => !usedInputBatches.contains(l.id.toUpperCase()))
+            .toList();
+        final validSelectedId = lots.any((l) => l.id == _selectedInputBatchId)
+            ? _selectedInputBatchId
+            : (lots.isNotEmpty ? lots.first.id : null);
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        if (availableLots.isNotEmpty)
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: ThreadLoopColors.white,
-              borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
-              border: Border.all(color: ThreadLoopColors.line),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Record batch from ${availableLots.first.id} (${availableLots.first.kgRemaining.toStringAsFixed(1)} kg left)',
-                  style: const TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  children: ['yarn', 'fabric', 'product'].map((type) {
-                    return ChoiceChip(
-                      label: Text(type.toUpperCase()),
-                      selected: _outputType == type,
-                      selectedColor: ThreadLoopColors.mint100,
-                      onSelected: (_) => setState(() => _outputType = type),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _usedCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration:
-                            const InputDecoration(labelText: 'Lot kg used'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: _outCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration:
-                            const InputDecoration(labelText: 'Output kg'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: _rejectCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration:
-                            const InputDecoration(labelText: 'Reject kg'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _destCtrl,
-                  decoration:
-                      const InputDecoration(labelText: 'Reject destination'),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: FilledButton(
-                    onPressed: () {
-                      final lot = availableLots.first;
-                      final used = double.tryParse(_usedCtrl.text) ?? 10;
-                      if (used > lot.kgRemaining) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                              content:
-                                  Text('Input kg cannot exceed lot remaining kg.')),
-                        );
-                        return;
-                      }
-                      final batch = store.recordBatch(
-                        lot: lot,
-                        kgUsed: used,
-                        outputType: _outputType,
-                        outputKg: double.tryParse(_outCtrl.text) ?? 8,
-                        rejectKg: double.tryParse(_rejectCtrl.text) ?? 2,
-                        rejectDestination: _destCtrl.text.trim(),
-                      );
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Recorded batch ${batch.id}')),
-                      );
-                    },
-                    style: FilledButton.styleFrom(
-                        backgroundColor: ThreadLoopColors.green700),
-                    child: const Text('Record Output Batch'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        const SizedBox(height: 16),
-        const Text('Output batches',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 8),
-        ...store.batches.map((b) => Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(14),
+        final selectedLot = validSelectedId == null
+            ? null
+            : lots.firstWhere((l) => l.id == validSelectedId);
+        final autoItemMade = selectedLot?.targetProduct ?? '';
+
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: ThreadLoopColors.white,
                 borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
                 border: Border.all(color: ThreadLoopColors.line),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('${b.id} · ${b.outputType.toUpperCase()}',
-                          style: const TextStyle(
-                              fontFamily: 'monospace',
-                              fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 4),
-                      Text(
-                        'From ${b.lotId} · ${b.kgUsed.toStringAsFixed(1)} kg in → ${b.outputKg.toStringAsFixed(1)} kg out',
-                        style: const TextStyle(
-                            color: ThreadLoopColors.muted, fontSize: 13),
+                  const Text(
+                    'Generate Output Batch',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: validSelectedId,
+                    isExpanded: true,
+                    hint: const Text('No input batch available'),
+                    decoration: InputDecoration(
+                      labelText: 'Select Input Batch',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(ThreadLoopRadii.sm),
                       ),
-                    ],
+                    ),
+                    items: lots
+                        .map(
+                          (l) => DropdownMenuItem<String>(
+                            value: l.id,
+                            child: Text(
+                              '${l.id} · ${l.targetProduct}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: lots.isEmpty
+                        ? null
+                        : (val) {
+                            setState(() => _selectedInputBatchId = val);
+                          },
                   ),
-                  StatusChip(
-                    label: '${b.rejectKg.toStringAsFixed(1)} kg rej.',
-                    tone: StatusTone.idle,
-                  ),
+                  if (selectedLot != null) ...[
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Item Made (set by Admin)',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: ThreadLoopColors.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 14),
+                      decoration: BoxDecoration(
+                        color: ThreadLoopColors.mint50,
+                        borderRadius: BorderRadius.circular(ThreadLoopRadii.sm),
+                        border: Border.all(color: ThreadLoopColors.mint100),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.lock_outline,
+                              size: 16, color: ThreadLoopColors.green700),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              autoItemMade,
+                              style: const TextStyle(
+                                color: ThreadLoopColors.ink,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _qtyCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true),
+                      decoration: InputDecoration(
+                        labelText: 'Quantity Generated',
+                        hintText: 'e.g. 120',
+                        border: OutlineInputBorder(
+                          borderRadius:
+                              BorderRadius.circular(ThreadLoopRadii.sm),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 50,
+                      child: FilledButton(
+                        onPressed: () {
+                          final qty = double.tryParse(_qtyCtrl.text.trim());
+                          if (qty == null || qty <= 0) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content: Text(
+                                      'Enter quantity generated before clicking OK.')),
+                            );
+                            return;
+                          }
+                          final created = store.generateOutputBatch(
+                            inputBatchNumber: validSelectedId!,
+                            itemMade: autoItemMade,
+                            quantityGenerated: qty,
+                            quantityUnit: 'qty',
+                          );
+                          _qtyCtrl.clear();
+                          showDialog<void>(
+                            context: context,
+                            builder: (dCtx) => AlertDialog(
+                              title: const Text('Notified to Admin'),
+                              content: Text(
+                                'Output Batch ${created.outputBatchNumber} (${created.itemMade} · ${qty.toStringAsFixed(0)} pcs) has been sent to Admin.',
+                              ),
+                              actions: [
+                                FilledButton(
+                                  onPressed: () => Navigator.of(dCtx).pop(),
+                                  style: FilledButton.styleFrom(
+                                      backgroundColor:
+                                          ThreadLoopColors.green700),
+                                  child: const Text('Done'),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: ThreadLoopColors.green700,
+                          shape: RoundedRectangleBorder(
+                            borderRadius:
+                                BorderRadius.circular(ThreadLoopRadii.sm),
+                          ),
+                        ),
+                        child: const Text(
+                          'OK',
+                          style: TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
-            )),
-      ],
+            ),
+            const SizedBox(height: 16),
+            const Text('Output Batches',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            ...store.batches.where((b) => !b.collected).map((b) {
+              final unitLabel = b.quantityUnit == 'kg' ? 'kg' : 'pcs';
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(
+                  color: ThreadLoopColors.white,
+                  borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+                  border: Border.all(color: ThreadLoopColors.line),
+                ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+                  onTap: () {
+                    showModalBottomSheet<void>(
+                      context: context,
+                      backgroundColor: ThreadLoopColors.paper,
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: BorderRadius.vertical(
+                            top: Radius.circular(ThreadLoopRadii.lg)),
+                      ),
+                      builder: (sCtx) => Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              b.outputBatchNumber,
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Input: ${b.inputBatchNumber} · ${b.itemMade} (${b.outputKg.toStringAsFixed(1)} $unitLabel)',
+                              style: const TextStyle(
+                                  color: ThreadLoopColors.muted),
+                            ),
+                            const SizedBox(height: 16),
+                            SizedBox(
+                              width: double.infinity,
+                              height: 50,
+                              child: FilledButton.icon(
+                                onPressed: () {
+                                  store.markBatchCollected(b);
+                                  Navigator.of(sCtx).pop();
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                          '${b.outputBatchNumber} marked Collected'),
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(Icons.check_circle_outline),
+                                label: const Text('Collected'),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: ThreadLoopColors.green700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                b.outputBatchNumber,
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                  color: ThreadLoopColors.green700,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Input: ${b.inputBatchNumber} · ${b.itemMade} (${b.outputKg.toStringAsFixed(1)} $unitLabel)',
+                                style: const TextStyle(
+                                  color: ThreadLoopColors.ink,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const StatusChip(label: 'Notified', tone: StatusTone.ok),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ],
+        );
+      },
     );
   }
 }
 
-class _MassBalanceTab extends StatelessWidget {
-  const _MassBalanceTab();
+class _RecyclerProfileTab extends StatefulWidget {
+  @override
+  State<_RecyclerProfileTab> createState() => _RecyclerProfileTabState();
+}
+
+class _RecyclerProfileTabState extends State<_RecyclerProfileTab> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _orgCtrl;
+  late final TextEditingController _phoneCtrl;
+  late final TextEditingController _addressCtrl;
+  late final TextEditingController _licenseCtrl;
+  late final TextEditingController _capacityCtrl;
+  late final TextEditingController _minLotCtrl;
+  late final List<TextEditingController> _productCtrls;
+  late final List<TextEditingController> _productPriceCtrls;
+  late String _pdfName;
+  late String _b2Key;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final s = ThreadLoopStore.instance;
+    _nameCtrl = TextEditingController(text: s.userName);
+    _orgCtrl = TextEditingController(text: s.userOrg);
+    _phoneCtrl = TextEditingController(text: s.userPhone);
+    _addressCtrl = TextEditingController(text: s.userAddress);
+    _licenseCtrl = TextEditingController(text: s.recyclerLicenseNo);
+    _capacityCtrl =
+        TextEditingController(text: s.recyclerCapacityKg.toStringAsFixed(0));
+    _minLotCtrl =
+        TextEditingController(text: s.recyclerMinLotKg.toStringAsFixed(0));
+    _pdfName = s.recyclerLicensePdfName;
+    _b2Key = s.recyclerLicenseB2Key;
+    final prods = s.recyclerProductsMade.isEmpty
+        ? [RecyclerProduct(name: 'Recycled Cotton Yarn', priceInr: 180)]
+        : s.recyclerProductsMade;
+    _productCtrls =
+        prods.map((p) => TextEditingController(text: p.name)).toList();
+    _productPriceCtrls = prods
+        .map((p) => TextEditingController(text: p.priceInr.toString()))
+        .toList();
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _orgCtrl.dispose();
+    _phoneCtrl.dispose();
+    _addressCtrl.dispose();
+    _licenseCtrl.dispose();
+    _capacityCtrl.dispose();
+    _minLotCtrl.dispose();
+    for (final c in _productCtrls) {
+      c.dispose();
+    }
+    for (final c in _productPriceCtrls) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _pickPdf() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf'],
+    );
+    if (result == null || result.files.isEmpty) return;
+    final picked = result.files.first;
+    final path = picked.path;
+    if (path == null) return;
+    final uploaded = await BackblazeService.prepareOrUploadLicensePdf(
+      filePath: path,
+      fileName: picked.name,
+      userId: ThreadLoopStore.instance.userId.isEmpty
+          ? 'recycler'
+          : ThreadLoopStore.instance.userId,
+    );
+    if (!mounted) return;
+    setState(() {
+      _pdfName = uploaded.fileName;
+      _b2Key = uploaded.b2Key;
+    });
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    await ThreadLoopStore.instance.updateRecyclerProfile(
+      name: _nameCtrl.text,
+      phone: _phoneCtrl.text,
+      orgName: _orgCtrl.text,
+      address: _addressCtrl.text,
+      licenseNo: _licenseCtrl.text,
+      licensePdfName: _pdfName,
+      licenseB2Key: _b2Key,
+      productsMade: List.generate(
+        _productCtrls.length,
+        (i) => RecyclerProduct(
+          name: _productCtrls[i].text,
+          priceInr: int.tryParse(_productPriceCtrls[i].text.trim()) ?? 0,
+        ),
+      ),
+      capacityKg: double.tryParse(_capacityCtrl.text) ?? 2000,
+      minLotKg: double.tryParse(_minLotCtrl.text) ?? 100,
+    );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Recycler profile saved'),
+        backgroundColor: ThreadLoopColors.forest900,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final store = ThreadLoopStore.instance;
-    final kgIn = store.lots.fold<double>(0, (s, l) => s + l.kgReceived);
-    final kgOut = store.batches.fold<double>(0, (s, b) => s + b.outputKg);
-    final kgReject = store.batches.fold<double>(0, (s, b) => s + b.rejectKg);
-    final lossPct =
-        kgIn > 0 ? ((1 - ((kgOut + kgReject) / kgIn)) * 100).clamp(0, 100) : 0.0;
-    final flagged = lossPct > 20;
+    return AnimatedBuilder(
+      animation: store,
+      builder: (context, _) {
+        final kgIn = store.lots.fold<double>(0, (s, l) => s + l.kgReceived);
+        final kgOut = store.batches.fold<double>(0, (s, b) => s + b.outputKg);
+        final kgReject =
+            store.batches.fold<double>(0, (s, b) => s + b.rejectKg);
+        final lossPct = kgIn > 0
+            ? ((1 - ((kgOut + kgReject) / kgIn)) * 100).clamp(0, 100)
+            : 0.0;
+        final flagged = lossPct > 20 && kgOut > 0;
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Container(
+        return ListView(
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: ThreadLoopColors.white,
-            borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
-            border: Border.all(color: ThreadLoopColors.line),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: ThreadLoopColors.white,
+                borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+                border: Border.all(color: ThreadLoopColors.line),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Monthly Mass Balance',
-                      style:
-                          TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-                  StatusChip(
-                    label: flagged ? 'Flagged (>20%)' : 'Clean',
-                    tone: flagged ? StatusTone.problem : StatusTone.ok,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Recycler Profile',
+                        style: TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w700),
+                      ),
+                      StatusChip(
+                        label: store.recyclerVerificationStatus,
+                        tone: store.recyclerVerificationStatus == 'Approved'
+                            ? StatusTone.ok
+                            : StatusTone.attention,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  _editField(_nameCtrl, 'Full name'),
+                  const SizedBox(height: 10),
+                  _editField(_orgCtrl, 'Mill / Recycling Unit Name'),
+                  const SizedBox(height: 10),
+                  _editField(_phoneCtrl, 'Phone number',
+                      keyboardType: TextInputType.phone),
+                  const SizedBox(height: 10),
+                  _editField(_addressCtrl, 'Address'),
+                  const SizedBox(height: 10),
+                  _editField(_licenseCtrl, 'License Number'),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: ThreadLoopColors.paper,
+                      borderRadius: BorderRadius.circular(ThreadLoopRadii.sm),
+                      border: Border.all(color: ThreadLoopColors.line),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.picture_as_pdf_outlined,
+                            color: ThreadLoopColors.green700),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _pdfName.isEmpty
+                                    ? 'No license PDF uploaded'
+                                    : _pdfName,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w600, fontSize: 13),
+                              ),
+                              if (_b2Key.isNotEmpty)
+                                Text(
+                                  'B2: $_b2Key',
+                                  style: const TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 11,
+                                    color: ThreadLoopColors.muted,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _pickPdf,
+                          child: const Text('Upload PDF'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _editField(
+                            _capacityCtrl, 'Monthly Capacity (kg)',
+                            keyboardType: TextInputType.number),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _editField(_minLotCtrl, 'Min Lot (kg)',
+                            keyboardType: TextInputType.number),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Products made & price (₹)',
+                          style: TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w600)),
+                      IconButton(
+                        tooltip: 'Add product',
+                        onPressed: () {
+                          setState(() {
+                            _productCtrls.add(TextEditingController());
+                            _productPriceCtrls.add(TextEditingController());
+                          });
+                        },
+                        icon: const Icon(Icons.add_circle_outline,
+                            color: ThreadLoopColors.green700),
+                      ),
+                    ],
+                  ),
+                  for (int i = 0; i < _productCtrls.length; i++) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: _editField(
+                              _productCtrls[i],
+                              'Product ${i + 1}',
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 1,
+                            child: _editField(
+                              _productPriceCtrls[i],
+                              'Price ₹',
+                              keyboardType: TextInputType.number,
+                            ),
+                          ),
+                          if (_productCtrls.length > 1)
+                            IconButton(
+                              onPressed: () {
+                                setState(() {
+                                  _productCtrls[i].dispose();
+                                  _productPriceCtrls[i].dispose();
+                                  _productCtrls.removeAt(i);
+                                  _productPriceCtrls.removeAt(i);
+                                });
+                              },
+                              icon: const Icon(Icons.remove_circle_outline,
+                                  color: ThreadLoopColors.problemText),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: FilledButton(
+                      onPressed: _saving ? null : _save,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: ThreadLoopColors.green700,
+                        shape: RoundedRectangleBorder(
+                          borderRadius:
+                              BorderRadius.circular(ThreadLoopRadii.sm),
+                        ),
+                      ),
+                      child: _saving
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: ThreadLoopColors.white,
+                              ),
+                            )
+                          : const Text('Save Profile',
+                              style: TextStyle(fontWeight: FontWeight.w600)),
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
-              _metricRow('Lots received (kgIn)', '${kgIn.toStringAsFixed(1)} kg'),
-              _metricRow(
-                  'Batch output (kgOut)', '${kgOut.toStringAsFixed(1)} kg'),
-              _metricRow(
-                  'Declared rejects', '${kgReject.toStringAsFixed(1)} kg'),
-              const Divider(height: 20),
-              _metricRow('Unexplained loss', '${lossPct.toStringAsFixed(1)}%'),
-              _metricRow('Green Score', '${store.greenScore} / 100'),
-            ],
-          ),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: ThreadLoopColors.white,
+                borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+                border: Border.all(color: ThreadLoopColors.line),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Monthly Mass Balance & Analytics',
+                          style: TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      StatusChip(
+                        label: flagged ? 'Flagged (>20%)' : 'Clean',
+                        tone: flagged ? StatusTone.problem : StatusTone.ok,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  _metricRow(
+                      'Lots received (kgIn)', '${kgIn.toStringAsFixed(1)} kg'),
+                  _metricRow(
+                      'Output batches generated', '${store.batches.length}'),
+                  _metricRow('Free capacity',
+                      '${store.recyclerFreeCapacityKg.toStringAsFixed(0)} kg'),
+                  const Divider(height: 20),
+                  _metricRow('Green Score', '${store.greenScore} / 100'),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _editField(
+    TextEditingController ctrl,
+    String label, {
+    TextInputType? keyboardType,
+  }) {
+    return TextField(
+      controller: ctrl,
+      keyboardType: keyboardType,
+      decoration: InputDecoration(
+        labelText: label,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(ThreadLoopRadii.sm),
         ),
-      ],
+      ),
     );
   }
 
@@ -536,7 +1108,11 @@ class _MassBalanceTab extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(color: ThreadLoopColors.muted)),
+          Expanded(
+            child: Text(label,
+                style: const TextStyle(color: ThreadLoopColors.muted)),
+          ),
+          const SizedBox(width: 8),
           Text(value,
               style: const TextStyle(
                   fontFamily: 'monospace', fontWeight: FontWeight.w700)),
