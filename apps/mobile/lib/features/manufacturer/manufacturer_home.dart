@@ -128,8 +128,8 @@ class _MyPickupsTab extends StatelessWidget {
         .toList();
     final totalKg = activePickups.fold<double>(
         0, (sum, p) => sum + (p.verifiedKg ?? p.declaredKg));
-    final totalInr = activePickups.fold<int>(
-        0, (sum, p) => sum + (p.finalInr ?? p.estInr));
+    final totalInr =
+        activePickups.fold<int>(0, (sum, p) => sum + (p.finalInr ?? p.estInr));
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -370,8 +370,8 @@ class _MyPickupsTab extends StatelessWidget {
             BorderRadius.vertical(top: Radius.circular(ThreadLoopRadii.lg)),
       ),
       builder: (sheetCtx) {
-        final canCancel = p.status == PickupStatus.booked ||
-            p.status == PickupStatus.pooled;
+        final canCancel =
+            p.status == PickupStatus.booked || p.status == PickupStatus.pooled;
         final canEdit = p.status == PickupStatus.booked;
         return Padding(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
@@ -901,9 +901,10 @@ class _SellWasteTabState extends State<_SellWasteTab> {
   }) {
     final address = _addressController.text.trim();
     final customFabric = _customFabricController.text.trim();
-    final fabricDisplay = (_fabric == FabricType.other && customFabric.isNotEmpty)
-        ? 'Others ($customFabric)'
-        : effectiveFabric.label;
+    final fabricDisplay =
+        (_fabric == FabricType.other && customFabric.isNotEmpty)
+            ? 'Others ($customFabric)'
+            : effectiveFabric.label;
 
     showDialog<void>(
       context: context,
@@ -925,7 +926,8 @@ class _SellWasteTabState extends State<_SellWasteTab> {
               if (_aiSorted) _summaryRow('Fabric type', fabricDisplay),
               _summaryRow('Weight', '${_kg.toStringAsFixed(1)} kg'),
               _summaryRow('Rate', '₹${category.rateInrPerKg}/kg'),
-              _summaryRow('Address', address.isEmpty ? 'Not provided' : address),
+              _summaryRow(
+                  'Address', address.isEmpty ? 'Not provided' : address),
               const Divider(height: 20),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -956,8 +958,22 @@ class _SellWasteTabState extends State<_SellWasteTab> {
               child: const Text('Back'),
             ),
             FilledButton(
-              onPressed: () {
+              onPressed: () async {
                 Navigator.of(dialogCtx).pop();
+                // Drop the manufacturer's current location pin for the
+                // admin pooling map if it wasn't captured via auto-locate.
+                if (_lat == null || _lng == null) {
+                  final loc = await _resolveCurrentAddress();
+                  if (!mounted) return;
+                  if (loc.lat != null && loc.lng != null) {
+                    _lat = loc.lat;
+                    _lng = loc.lng;
+                  } else if (loc.error != null) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text(
+                            '${loc.error} Pickup booked without a map pin.')));
+                  }
+                }
                 final booked = ThreadLoopStore.instance.bookPickup(
                   fabric: effectiveFabric,
                   declaredKg: _kg,

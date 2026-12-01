@@ -34,6 +34,22 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Pools: created by admin; the assigned recycler confirms/declines and
+    // the assigned collector advances dispatch status.
+    match /pools/{poolId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.recyclerId == request.auth.uid ||
+        resource.data.collectorId == request.auth.uid
+      );
+      allow create, delete: if isAdmin();
+      allow update: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.recyclerId == request.auth.uid ||
+        resource.data.collectorId == request.auth.uid
+      );
+    }
+
     // Donations isolated per donorId, NGO, or admin
     match /donations/{donationId} {
       allow read: if isSignedIn() && (

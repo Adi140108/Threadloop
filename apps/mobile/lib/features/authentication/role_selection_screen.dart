@@ -353,9 +353,8 @@ class _RoleCard extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
             border: Border.all(
-              color: selected
-                  ? ThreadLoopColors.green700
-                  : ThreadLoopColors.line,
+              color:
+                  selected ? ThreadLoopColors.green700 : ThreadLoopColors.line,
               width: selected ? 2 : 1,
             ),
           ),
@@ -392,38 +391,44 @@ class _RoleCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: role.accentTint,
-                            borderRadius: BorderRadius.circular(
-                              ThreadLoopRadii.pill,
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
                             ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: BoxDecoration(
-                                  color: role.accentFill,
-                                  shape: BoxShape.circle,
-                                ),
+                            decoration: BoxDecoration(
+                              color: role.accentTint,
+                              borderRadius: BorderRadius.circular(
+                                ThreadLoopRadii.pill,
                               ),
-                              const SizedBox(width: 5),
-                              Text(
-                                role.tag,
-                                style: TextStyle(
-                                  color: role.accentText,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: role.accentFill,
+                                    shape: BoxShape.circle,
+                                  ),
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    role.tag,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: role.accentText,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ],

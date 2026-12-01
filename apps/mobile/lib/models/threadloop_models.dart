@@ -130,6 +130,7 @@ class PickupItem {
     this.finalInr,
     this.paymentApproved = false,
     this.verificationNote,
+    this.poolId,
   });
 
   final String id;
@@ -159,6 +160,53 @@ class PickupItem {
   int? finalInr;
   bool paymentApproved;
   String? verificationNote;
+  String? poolId;
+}
+
+class RecyclerAccount {
+  RecyclerAccount({
+    required this.id,
+    required this.name,
+    required this.address,
+    this.phone = '',
+    this.products = const [],
+  });
+
+  final String id;
+  final String name;
+  final String address;
+  final String phone;
+  final List<String> products;
+}
+
+/// Map pin colour for a pickup. Grey = unsorted, green = selected (both
+/// reserved); every sorted fabric gets its own distinct colour.
+const Color kPinUnsortedGrey = Color(0xFF8A8F98);
+const Color kPinSelectedGreen = Color(0xFF16A34A);
+const Color kPinSortedOtherBrown = Color(0xFF8B5E3C);
+
+bool pickupIsSorted(PickupItem p) => p.category != WasteCategory.unsorted;
+
+Color pinColorForPickup(PickupItem p) {
+  if (!pickupIsSorted(p)) return kPinUnsortedGrey;
+  return pinColorForFabric(p.fabric);
+}
+
+Color pinColorForFabric(FabricType f) => switch (f) {
+      FabricType.cotton => ThreadLoopColors.cottonFill,
+      FabricType.polyester => ThreadLoopColors.polyesterFill,
+      FabricType.viscose => ThreadLoopColors.viscoseFill,
+      FabricType.blend => ThreadLoopColors.blendFill,
+      FabricType.other => kPinSortedOtherBrown,
+    };
+
+/// Human label for the material of a pickup (respects custom fabric names).
+String pickupMaterialLabel(PickupItem p) {
+  if (!pickupIsSorted(p)) return 'Unsorted / mixed';
+  if (p.fabric == FabricType.other && p.customFabricName != null) {
+    return p.customFabricName!;
+  }
+  return p.fabric.label;
 }
 
 class CollectorAccount {
@@ -222,12 +270,26 @@ class PoolItem {
     required this.rateInrPerKg,
     required this.targetProduct,
     this.recyclerAccepted,
-  });
+    this.recyclerId,
+    this.recyclerName,
+    this.collectorId,
+    this.collectorName,
+    this.collectorPhone,
+    this.totalAmountInr,
+    DateTime? createdAt,
+  }) : createdAt = createdAt ?? DateTime.now();
 
   final String id;
   final String areaCell;
   final WasteCategory category;
   final List<String> pickupIds;
+  String? recyclerId;
+  String? recyclerName;
+  String? collectorId;
+  String? collectorName;
+  String? collectorPhone;
+  int? totalAmountInr;
+  final DateTime createdAt;
   double totalKg;
   final double thresholdKg;
   PoolStatus status;

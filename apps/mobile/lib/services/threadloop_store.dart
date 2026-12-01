@@ -94,6 +94,11 @@ class ThreadLoopStore extends ChangeNotifier {
   final List<OutputBatch> batches = [];
   final List<DonationOffer> donations = [];
   final List<CollectorAccount> collectors = [];
+  final List<RecyclerAccount> recyclers = [];
+
+  /// Demo data is seeded once and kept across role switches so the
+  /// admin -> recycler -> collector flow can be walked end-to-end.
+  bool _demoSeeded = false;
 
   Future<void> initFirebase() async {
     try {
@@ -112,89 +117,210 @@ class ThreadLoopStore extends ChangeNotifier {
     batches.clear();
     donations.clear();
     collectors.clear();
+    recyclers.clear();
+  }
+
+  PickupItem _demoPickup({
+    required String id,
+    required String seller,
+    required String address,
+    required FabricType fabric,
+    required double kg,
+    required bool sorted,
+    required double lat,
+    required double lng,
+    required int minutesAgo,
+    PickupStatus status = PickupStatus.booked,
+    String? poolId,
+    String? collectorName,
+    String? collectorPhone,
+  }) {
+    final effectiveFabric = sorted ? fabric : FabricType.other;
+    final category = computeWasteCategory(
+      isSorted: sorted,
+      aiConfidence: 0.9,
+      fabric: effectiveFabric,
+    );
+    final rate = category.rateInrPerKg;
+    return PickupItem(
+      id: id,
+      sellerId: 'demo-manufacturer',
+      sellerName: seller,
+      address: address,
+      fabric: effectiveFabric,
+      declaredKg: kg,
+      aiSorted: sorted,
+      aiConfidence: 0.9,
+      aiReason: sorted ? 'Sorted lot' : 'Mixed multi-colour cut pieces.',
+      category: category,
+      rateInr: rate,
+      estInr: (kg * rate).round(),
+      status: status,
+      qrToken: 'TL-$id-${id.hashCode.abs() % 9999}',
+      createdAt: DateTime.now().subtract(Duration(minutes: minutesAgo)),
+      lat: lat,
+      lng: lng,
+      poolId: poolId,
+      collectorName: collectorName,
+      collectorPhone: collectorPhone,
+    );
   }
 
   void _seedDemoData() {
     _clearAllData();
 
+    const karthik = 'Karthik M.';
+    const karthikPhone = '+91 98422 11408';
     pickups.addAll([
-      PickupItem(
+      // Already pooled - assigned to collector Karthik.
+      _demoPickup(
         id: 'PK-1041',
-        sellerId: 'demo-manufacturer',
-        sellerName: 'Sree Meenakshi Textile',
+        seller: 'Sree Meenakshi Textile',
         address: '14, T.N.K Puram Main Rd, Tiruppur',
         fabric: FabricType.cotton,
-        declaredKg: 40.0,
-        aiSorted: false,
-        aiConfidence: 0.86,
-        aiReason: 'Mixed multi-colour cut pieces with minor plastic trim.',
-        category: WasteCategory.unsorted,
-        rateInr: 22,
-        estInr: 880,
-        distanceKm: 4.2,
+        kg: 40,
+        sorted: false,
+        lat: 11.1162,
+        lng: 77.348,
+        minutesAgo: 600,
         status: PickupStatus.pooled,
-        collectorName: 'Karthik M.',
-        collectorPhone: '+91 98422 11408',
-        qrToken: 'TL-PK-1041-A8F2',
-        createdAt: DateTime.now().subtract(const Duration(hours: 3)),
+        poolId: 'PL-501',
+        collectorName: karthik,
+        collectorPhone: karthikPhone,
       ),
-      PickupItem(
-        id: 'PK-1042',
-        sellerId: 'demo-manufacturer',
-        sellerName: 'Kaveri Stitching Unit',
-        address: '88, Avinashi Rd, Tiruppur',
-        fabric: FabricType.cotton,
-        declaredKg: 35.0,
-        aiSorted: true,
-        aiConfidence: 0.91,
-        aiReason: 'Single-colour indigo cotton clips, clean.',
-        category: WasteCategory.sortedNatural,
-        rateInr: 40,
-        estInr: 1400,
-        distanceKm: 1.4,
-        status: PickupStatus.booked,
-        qrToken: 'TL-PK-1042-C3E9',
-        createdAt: DateTime.now().subtract(const Duration(hours: 2)),
-      ),
-      PickupItem(
+      _demoPickup(
         id: 'PK-1043',
-        sellerId: 'demo-manufacturer',
-        sellerName: 'Velavan Garments',
+        seller: 'Velavan Garments',
         address: '21, Kangeyam Rd, Tiruppur',
         fabric: FabricType.polyester,
-        declaredKg: 35.0,
-        aiSorted: true,
-        aiConfidence: 0.88,
-        aiReason: 'Sorted coral polyester offcuts, no trash.',
-        category: WasteCategory.sortedSynthetic,
-        rateInr: 25,
-        estInr: 875,
-        distanceKm: 2.7,
+        kg: 35,
+        sorted: true,
+        lat: 11.0985,
+        lng: 77.356,
+        minutesAgo: 560,
         status: PickupStatus.pooled,
-        collectorName: 'Karthik M.',
-        collectorPhone: '+91 98422 11408',
-        qrToken: 'TL-PK-1043-9B11',
-        createdAt: DateTime.now().subtract(const Duration(hours: 1)),
+        poolId: 'PL-501',
+        collectorName: karthik,
+        collectorPhone: karthikPhone,
+      ),
+      _demoPickup(
+        id: 'PK-1039',
+        seller: 'Arul Knits',
+        address: '5, Palladam Rd, Tiruppur',
+        fabric: FabricType.cotton,
+        kg: 105,
+        sorted: true,
+        lat: 11.089,
+        lng: 77.317,
+        minutesAgo: 900,
+        status: PickupStatus.pooled,
+        poolId: 'PL-502',
+        collectorName: karthik,
+        collectorPhone: karthikPhone,
+      ),
+      // Booked, not yet pooled - the pins the admin picks from.
+      _demoPickup(
+        id: 'PK-1042',
+        seller: 'Kaveri Stitching Unit',
+        address: '88, Avinashi Rd, Tiruppur',
+        fabric: FabricType.cotton,
+        kg: 35,
+        sorted: true,
+        lat: 11.121,
+        lng: 77.339,
+        minutesAgo: 240,
+      ),
+      _demoPickup(
+        id: 'PK-1044',
+        seller: 'Lakshmi Exports',
+        address: '12, Kumar Nagar, Tiruppur',
+        fabric: FabricType.viscose,
+        kg: 28,
+        sorted: true,
+        lat: 11.1305,
+        lng: 77.3255,
+        minutesAgo: 200,
+      ),
+      _demoPickup(
+        id: 'PK-1045',
+        seller: 'Sri Ganapathy Prints',
+        address: '3, College Rd, Tiruppur',
+        fabric: FabricType.blend,
+        kg: 52,
+        sorted: true,
+        lat: 11.095,
+        lng: 77.333,
+        minutesAgo: 180,
+      ),
+      _demoPickup(
+        id: 'PK-1046',
+        seller: 'Royal Knit Works',
+        address: '41, Veerapandi Pirivu, Tiruppur',
+        fabric: FabricType.other,
+        kg: 60,
+        sorted: false,
+        lat: 11.104,
+        lng: 77.365,
+        minutesAgo: 150,
+      ),
+      _demoPickup(
+        id: 'PK-1047',
+        seller: 'Annai Garments',
+        address: '9, Mangalam Rd, Tiruppur',
+        fabric: FabricType.polyester,
+        kg: 44,
+        sorted: true,
+        lat: 11.115,
+        lng: 77.305,
+        minutesAgo: 120,
+      ),
+      _demoPickup(
+        id: 'PK-1048',
+        seller: 'Vetri Fashions',
+        address: '27, Dharapuram Rd, Tiruppur',
+        fabric: FabricType.other,
+        kg: 38,
+        sorted: false,
+        lat: 11.082,
+        lng: 77.348,
+        minutesAgo: 90,
+      ),
+      _demoPickup(
+        id: 'PK-1049',
+        seller: 'Murugan Apparels',
+        address: '16, Velampalayam, Tiruppur',
+        fabric: FabricType.cotton,
+        kg: 30,
+        sorted: true,
+        lat: 11.138,
+        lng: 77.352,
+        minutesAgo: 30,
       ),
     ]);
 
     pools.addAll([
       PoolItem(
         id: 'PL-501',
-        areaCell: 'tdr5x · T.N.K Puram',
+        areaCell: 'T.N.K Puram · Kangeyam Rd',
         category: WasteCategory.unsorted,
-        pickupIds: ['PK-1041', 'PK-1042', 'PK-1043'],
-        totalKg: 110.0,
+        pickupIds: ['PK-1041', 'PK-1043'],
+        totalKg: 75.0,
         thresholdKg: 100.0,
-        status: PoolStatus.dispatched,
+        status: PoolStatus.waitingForDispatch,
         qrToken: 'TL-POOL-501-F7D0',
-        rateInrPerKg: 22,
+        rateInrPerKg: 23,
         targetProduct: 'Recycled Cotton Yarn',
         recyclerAccepted: true,
+        recyclerId: 'demo-recycler',
+        recyclerName: 'GreenWeave Spinning Mills',
+        collectorId: 'demo-collector',
+        collectorName: karthik,
+        collectorPhone: karthikPhone,
+        totalAmountInr: 1755,
       ),
       PoolItem(
         id: 'PL-502',
-        areaCell: 'tdr5y · Palladam Rd',
+        areaCell: 'Palladam Rd',
         category: WasteCategory.sortedNatural,
         pickupIds: ['PK-1039'],
         totalKg: 105.0,
@@ -204,6 +330,29 @@ class ThreadLoopStore extends ChangeNotifier {
         rateInrPerKg: 40,
         targetProduct: 'Recycled Combed Cotton Yarn',
         recyclerAccepted: null,
+        recyclerId: 'demo-recycler',
+        recyclerName: 'GreenWeave Spinning Mills',
+        collectorId: 'demo-collector',
+        collectorName: karthik,
+        collectorPhone: karthikPhone,
+        totalAmountInr: 4200,
+      ),
+    ]);
+
+    recyclers.addAll([
+      RecyclerAccount(
+        id: 'demo-recycler',
+        name: 'GreenWeave Spinning Mills',
+        address: '22, SIPCOT Industrial Estate, Tiruppur',
+        phone: '+91 98422 55210',
+        products: ['Recycled Cotton Yarn', 'Recycled Poly-Cotton Fabric'],
+      ),
+      RecyclerAccount(
+        id: 'REC-02',
+        name: 'Loop Fibre Recyclers',
+        address: 'SIPCOT Perundurai, Erode',
+        phone: '+91 98940 33121',
+        products: ['Recycled Poly Staple Fibre', 'Shoddy Blanket Yarn'],
       ),
     ]);
 
@@ -248,14 +397,20 @@ class ThreadLoopStore extends ChangeNotifier {
       ),
     );
 
-    collectors.add(
+    collectors.addAll([
       CollectorAccount(
-        id: 'COL-01',
+        id: 'demo-collector',
         name: 'Karthik M.',
         phone: '+91 98422 11408',
         email: 'karthik@threadloop.in',
       ),
-    );
+      CollectorAccount(
+        id: 'COL-02',
+        name: 'Priya S.',
+        phone: '+91 98431 77520',
+        email: 'priya@threadloop.in',
+      ),
+    ]);
   }
 
   void enterDemoMode(AppRole role) {
@@ -276,12 +431,16 @@ class ThreadLoopStore extends ChangeNotifier {
     _userPriorDisposal = 'burnt';
     _userBankAccount = '38491020004512';
     _userIfscCode = 'CNRB0001234';
-    _seedDemoData();
+    if (!_demoSeeded) {
+      _seedDemoData();
+      _demoSeeded = true;
+    }
     notifyListeners();
   }
 
   Future<void> _loadAccountDataFromFirestore(String uid, AppRole role) async {
     _clearAllData();
+    _demoSeeded = false;
     if (!_firebaseReady) return;
 
     final db = FirebaseFirestore.instance;
@@ -290,8 +449,8 @@ class ThreadLoopStore extends ChangeNotifier {
       if (role == AppRole.manufacturer) {
         pickupQuery = pickupQuery.where('sellerId', isEqualTo: uid);
       } else if (role == AppRole.collector) {
-        pickupQuery =
-            pickupQuery.where('status', whereIn: ['booked', 'pooled', 'dispatched']);
+        pickupQuery = pickupQuery
+            .where('status', whereIn: ['booked', 'pooled', 'dispatched']);
       }
 
       final pickupSnap = await pickupQuery.get();
@@ -310,6 +469,60 @@ class ThreadLoopStore extends ChangeNotifier {
       }
     } catch (_) {
       // Keep strict empty list if query fails or index not created yet
+    }
+
+    // Pools: admin sees all, recycler/collector only the ones assigned to them.
+    try {
+      Query<Map<String, dynamic>> poolQuery = db.collection('pools');
+      if (role == AppRole.recycler) {
+        poolQuery = poolQuery.where('recyclerId', isEqualTo: uid);
+      } else if (role == AppRole.collector) {
+        poolQuery = poolQuery.where('collectorId', isEqualTo: uid);
+      }
+      if (role == AppRole.admin ||
+          role == AppRole.recycler ||
+          role == AppRole.collector) {
+        final poolSnap = await poolQuery.get();
+        for (final doc in poolSnap.docs) {
+          pools.add(_poolFromDoc(doc.id, doc.data()));
+        }
+        pools.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      }
+    } catch (_) {}
+
+    // Admin needs the collector and recycler directories to assign pools.
+    if (role == AppRole.admin) {
+      try {
+        final colSnap = await db
+            .collection('users')
+            .where('role', isEqualTo: AppRole.collector.name)
+            .get();
+        for (final doc in colSnap.docs) {
+          final d = doc.data();
+          collectors.add(CollectorAccount(
+            id: doc.id,
+            name: (d['name'] as String?) ?? 'Collector',
+            phone: (d['phone'] as String?) ?? '',
+            email: (d['email'] as String?) ?? '',
+          ));
+        }
+      } catch (_) {}
+      try {
+        final recSnap = await db
+            .collection('users')
+            .where('role', isEqualTo: AppRole.recycler.name)
+            .get();
+        for (final doc in recSnap.docs) {
+          final d = doc.data();
+          final org = (d['orgName'] as String?)?.trim() ?? '';
+          recyclers.add(RecyclerAccount(
+            id: doc.id,
+            name: org.isNotEmpty ? org : ((d['name'] as String?) ?? 'Recycler'),
+            address: (d['address'] as String?) ?? '',
+            phone: (d['phone'] as String?) ?? '',
+          ));
+        }
+      } catch (_) {}
     }
     notifyListeners();
   }
@@ -368,6 +581,44 @@ class ThreadLoopStore extends ChangeNotifier {
           ? (((d['finalPaise'] as num)) / 100).round()
           : null,
       verificationNote: d['verificationNote'] as String?,
+      paymentApproved: (d['paymentApproved'] as bool?) ?? false,
+      poolId: d['poolId'] as String?,
+    );
+  }
+
+  PoolItem _poolFromDoc(String id, Map<String, dynamic> d) {
+    final catName = (d['category'] as String?) ?? 'unsorted';
+    final statusName = (d['status'] as String?) ?? 'ready';
+    final ts = d['createdAt'];
+    return PoolItem(
+      id: id,
+      areaCell: (d['areaCell'] as String?) ?? '',
+      category: WasteCategory.values.firstWhere(
+        (c) => c.name == catName,
+        orElse: () => WasteCategory.unsorted,
+      ),
+      pickupIds: ((d['pickupIds'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      totalKg: ((d['totalKg'] as num?) ?? 0).toDouble(),
+      thresholdKg: ((d['thresholdKg'] as num?) ?? 100).toDouble(),
+      status: PoolStatus.values.firstWhere(
+        (s) => s.name == statusName,
+        orElse: () => PoolStatus.ready,
+      ),
+      qrToken: (d['qrToken'] as String?) ?? 'TL-POOL-$id',
+      rateInrPerKg: ((d['rateInrPerKg'] as num?) ?? 25).toInt(),
+      targetProduct: (d['targetProduct'] as String?) ?? '',
+      recyclerAccepted: d['recyclerAccepted'] as bool?,
+      recyclerId: d['recyclerId'] as String?,
+      recyclerName: d['recyclerName'] as String?,
+      collectorId: d['collectorId'] as String?,
+      collectorName: d['collectorName'] as String?,
+      collectorPhone: d['collectorPhone'] as String?,
+      totalAmountInr: d['totalAmountPaise'] != null
+          ? ((d['totalAmountPaise'] as num) / 100).round()
+          : null,
+      createdAt: ts is Timestamp ? ts.toDate() : null,
     );
   }
 
@@ -568,15 +819,13 @@ class ThreadLoopStore extends ChangeNotifier {
         });
       }
       _userName = user.displayName ?? user.email ?? 'ThreadLoop User';
-      _userOrg =
-          (doc.data()?['orgName'] as String?)?.trim().isNotEmpty == true
-              ? doc.data()!['orgName'] as String
-              : _userName;
+      _userOrg = (doc.data()?['orgName'] as String?)?.trim().isNotEmpty == true
+          ? doc.data()!['orgName'] as String
+          : _userName;
       _userEmail = user.email ?? '';
       _userPhone = (doc.data()?['phone'] as String?) ?? '';
       _userAddress = (doc.data()?['address'] as String?) ?? '';
-      _userPriorDisposal =
-          (doc.data()?['priorDisposal'] as String?) ?? 'burnt';
+      _userPriorDisposal = (doc.data()?['priorDisposal'] as String?) ?? 'burnt';
 
       _demoMode = false;
       _currentRole = role;
@@ -598,10 +847,10 @@ class ThreadLoopStore extends ChangeNotifier {
         await FirebaseAuth.instance.signOut();
       } catch (_) {}
     }
-    _demoMode = false;
+    // Keep demo data alive across role switches; real accounts are cleared.
+    if (!_demoMode) _clearAllData();
     _currentRole = null;
     _userId = '';
-    _clearAllData();
     notifyListeners();
   }
 
@@ -734,11 +983,11 @@ class ThreadLoopStore extends ChangeNotifier {
 
     pickup.aiSorted = aiSorted;
     pickup.fabric = effectiveFabric;
-    pickup.customFabricName =
-        (aiSorted && effectiveFabric == FabricType.other &&
-                customFabricName?.trim().isNotEmpty == true)
-            ? customFabricName!.trim()
-            : null;
+    pickup.customFabricName = (aiSorted &&
+            effectiveFabric == FabricType.other &&
+            customFabricName?.trim().isNotEmpty == true)
+        ? customFabricName!.trim()
+        : null;
     pickup.declaredKg = declaredKg;
     pickup.address = address;
     if (lat != null) pickup.lat = lat;
@@ -854,25 +1103,7 @@ class ThreadLoopStore extends ChangeNotifier {
   void collectPickup(PickupItem pickup) {
     pickup.status = PickupStatus.collected;
 
-    // Once collected from everyone, move waitingForDispatch pools -> dispatched (Receive Lot)
-    final activePickups = pickups.where((p) =>
-        p.status != PickupStatus.rejected &&
-        p.status != PickupStatus.cancelled);
-    final allCollected = activePickups.isNotEmpty &&
-        activePickups.every((p) => p.status == PickupStatus.collected);
-
-    if (allCollected) {
-      for (final pool in pools) {
-        if (pool.status == PoolStatus.waitingForDispatch) {
-          pool.status = PoolStatus.dispatched;
-          if (_firebaseReady && !_demoMode) {
-            FirebaseFirestore.instance.collection('pools').doc(pool.id).set({
-              'status': PoolStatus.dispatched.name,
-            }, SetOptions(merge: true));
-          }
-        }
-      }
-    }
+    _dispatchPoolsIfComplete();
 
     if (_firebaseReady && !_demoMode) {
       FirebaseFirestore.instance.collection('pickups').doc(pickup.id).update({
@@ -881,6 +1112,46 @@ class ThreadLoopStore extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  /// A pool moves to Dispatched (Receive Lot at recycler) once every one of
+  /// its stops is collected or rejected.
+  void _dispatchPoolsIfComplete() {
+    for (final pool in pools) {
+      if (pool.status != PoolStatus.waitingForDispatch) continue;
+      final members =
+          pickups.where((p) => pool.pickupIds.contains(p.id)).toList();
+      final active =
+          members.where((p) => p.status != PickupStatus.rejected).toList();
+      final done = members.isNotEmpty &&
+          active.every((p) => p.status == PickupStatus.collected);
+      if (!done) continue;
+      pool.status = PoolStatus.dispatched;
+      if (_firebaseReady && !_demoMode) {
+        FirebaseFirestore.instance.collection('pools').doc(pool.id).set({
+          'status': PoolStatus.dispatched.name,
+        }, SetOptions(merge: true));
+      }
+    }
+  }
+
+  /// Pools assigned to the signed-in collector (declined pools are dropped).
+  List<PoolItem> get myCollectorPools {
+    return pools
+        .where((pool) =>
+            pool.collectorId == _userId && pool.status != PoolStatus.declined)
+        .toList();
+  }
+
+  /// Manufacturer stops the signed-in collector must visit for their pools.
+  List<PickupItem> get myCollectorStops {
+    final ids = myCollectorPools.expand((p) => p.pickupIds).toSet();
+    return pickups.where((p) => ids.contains(p.id)).toList();
+  }
+
+  /// Booked pickups that are not yet in any pool - candidates for pooling.
+  List<PickupItem> get poolablePickups => pickups
+      .where((p) => p.status == PickupStatus.booked && p.poolId == null)
+      .toList();
 
   void rejectPickup({
     required PickupItem pickup,
@@ -894,6 +1165,7 @@ class ThreadLoopStore extends ChangeNotifier {
         'verificationNote': reason,
       });
     }
+    _dispatchPoolsIfComplete();
     notifyListeners();
   }
 
@@ -1028,8 +1300,25 @@ class ThreadLoopStore extends ChangeNotifier {
           createdAt: DateTime.now(),
         ),
       );
+      _dispatchPoolsIfComplete();
     } else {
       pool.status = PoolStatus.declined;
+      // Release the pins so the admin can re-pool them.
+      for (final p in pickups.where((p) => pool.pickupIds.contains(p.id))) {
+        if (p.status != PickupStatus.pooled) continue;
+        p.status = PickupStatus.booked;
+        p.poolId = null;
+        p.collectorName = null;
+        p.collectorPhone = null;
+        if (_firebaseReady && !_demoMode) {
+          FirebaseFirestore.instance.collection('pickups').doc(p.id).update({
+            'status': PickupStatus.booked.name,
+            'poolId': FieldValue.delete(),
+            'collectorName': FieldValue.delete(),
+            'collectorPhone': FieldValue.delete(),
+          });
+        }
+      }
       adminNotifications.insert(
         0,
         AdminNotificationItem(
@@ -1190,10 +1479,7 @@ class ThreadLoopStore extends ChangeNotifier {
   void removeCollector(CollectorAccount collector) {
     collectors.removeWhere((c) => c.id == collector.id);
     if (_firebaseReady && !_demoMode) {
-      FirebaseFirestore.instance
-          .collection('users')
-          .doc(collector.id)
-          .delete();
+      FirebaseFirestore.instance.collection('users').doc(collector.id).delete();
     }
     notifyListeners();
   }
@@ -1242,6 +1528,105 @@ class ThreadLoopStore extends ChangeNotifier {
         'status': PoolStatus.ready.name,
         'createdAt': FieldValue.serverTimestamp(),
       });
+    }
+    notifyListeners();
+    return pool;
+  }
+
+  /// Creates a pool from the pins the admin selected on the map, assigns the
+  /// recycler (who must confirm) and the field collector.
+  PoolItem createPoolFromPickups({
+    required List<PickupItem> selected,
+    required RecyclerAccount recycler,
+    required CollectorAccount collector,
+    required String targetProduct,
+  }) {
+    final totalKg = selected.fold<double>(0, (s, p) => s + p.declaredKg);
+    final totalInr = selected.fold<int>(0, (s, p) => s + p.estInr);
+    final cats = selected.map((p) => p.category).toSet();
+    final category = cats.length == 1 ? cats.first : WasteCategory.unsorted;
+    final rate = totalKg > 0 ? (totalInr / totalKg).round() : 0;
+
+    final localities = <String>[];
+    for (final p in selected) {
+      final parts = p.address.split(',').map((e) => e.trim()).toList();
+      final loc = parts.length >= 2 ? parts[parts.length - 2] : parts.first;
+      if (loc.isNotEmpty && !localities.contains(loc)) localities.add(loc);
+    }
+    final area = localities.take(2).join(' · ') +
+        (localities.length > 2 ? ' +${localities.length - 2}' : '');
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final id = 'PL-${nowMs % 100000}';
+    final pool = PoolItem(
+      id: id,
+      areaCell: area.isEmpty ? '${selected.length} stops' : area,
+      category: category,
+      pickupIds: selected.map((p) => p.id).toList(),
+      totalKg: totalKg,
+      thresholdKg: 100,
+      status: PoolStatus.ready,
+      qrToken: 'TL-POOL-$id-${nowMs % 9999}',
+      rateInrPerKg: rate,
+      targetProduct: targetProduct.trim(),
+      recyclerAccepted: null,
+      recyclerId: recycler.id,
+      recyclerName: recycler.name,
+      collectorId: collector.id,
+      collectorName: collector.name,
+      collectorPhone: collector.phone,
+      totalAmountInr: totalInr,
+    );
+    pools.insert(0, pool);
+
+    for (final p in selected) {
+      p.status = PickupStatus.pooled;
+      p.poolId = id;
+      p.collectorName = collector.name;
+      p.collectorPhone = collector.phone;
+    }
+
+    adminNotifications.insert(
+      0,
+      AdminNotificationItem(
+        id: 'NTF-${nowMs % 10000}',
+        title: 'Pool $id created',
+        subtitle:
+            '${selected.length} pickups · ${totalKg.toStringAsFixed(1)} kg · awaiting ${recycler.name}',
+        createdAt: DateTime.now(),
+      ),
+    );
+
+    if (_firebaseReady && !_demoMode) {
+      final db = FirebaseFirestore.instance;
+      final batch = db.batch();
+      batch.set(db.collection('pools').doc(id), {
+        'areaCell': pool.areaCell,
+        'category': category.name,
+        'pickupIds': pool.pickupIds,
+        'totalKg': totalKg,
+        'thresholdKg': pool.thresholdKg,
+        'rateInrPerKg': rate,
+        'totalAmountPaise': totalInr * 100,
+        'targetProduct': pool.targetProduct,
+        'status': PoolStatus.ready.name,
+        'qrToken': pool.qrToken,
+        'recyclerId': recycler.id,
+        'recyclerName': recycler.name,
+        'collectorId': collector.id,
+        'collectorName': collector.name,
+        'collectorPhone': collector.phone,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      for (final p in selected) {
+        batch.update(db.collection('pickups').doc(p.id), {
+          'status': PickupStatus.pooled.name,
+          'poolId': id,
+          'collectorName': collector.name,
+          'collectorPhone': collector.phone,
+        });
+      }
+      batch.commit();
     }
     notifyListeners();
     return pool;

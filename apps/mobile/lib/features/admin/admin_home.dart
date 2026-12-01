@@ -6,6 +6,7 @@ import '../../models/threadloop_models.dart';
 import '../../services/threadloop_store.dart';
 import '../../widgets/design_components.dart';
 import '../../widgets/shop_tab.dart';
+import 'pool_builder_screen.dart';
 
 class AdminHomeScreen extends StatefulWidget {
   const AdminHomeScreen({super.key});
@@ -319,103 +320,15 @@ class _AdminPoolsTab extends StatelessWidget {
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Container(
-              height: 164,
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: ThreadLoopColors.forest900,
-                borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
-                border: Border.all(
-                    color: ThreadLoopColors.mint300.withOpacity(0.25)),
-              ),
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: CustomPaint(
-                      painter: _AdminMapGridPainter(),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: ThreadLoopColors.forest800,
-                                borderRadius:
-                                    BorderRadius.circular(ThreadLoopRadii.pill),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.map_outlined,
-                                      size: 14,
-                                      color: ThreadLoopColors.mint300),
-                                  SizedBox(width: 6),
-                                  Text(
-                                    'Map Placeholder',
-                                    style: TextStyle(
-                                      color: ThreadLoopColors.mint300,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Text(
-                              '${store.pools.length} pools',
-                              style: const TextStyle(
-                                fontFamily: 'monospace',
-                                color: ThreadLoopColors.mint300,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Cluster & Pool Coverage Map',
-                              style: TextStyle(
-                                color: ThreadLoopColors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            SizedBox(height: 2),
-                            Text(
-                              'Tiruppur Textile Cluster · Live map integration placeholder',
-                              style: TextStyle(
-                                color: ThreadLoopColors.mist,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            AdminPinsPreviewMap(onOpen: () => _openPoolBuilder(context)),
             const SizedBox(height: 14),
             SizedBox(
               width: double.infinity,
               height: 48,
               child: FilledButton.icon(
-                onPressed: () => _openCreatePoolDialog(context),
-                icon: const Icon(Icons.add),
-                label: const Text('Create Pool (Set Rate & Item Made)'),
+                onPressed: () => _openPoolBuilder(context),
+                icon: const Icon(Icons.add_location_alt_outlined),
+                label: const Text('Create Pool from Map'),
                 style: FilledButton.styleFrom(
                   backgroundColor: ThreadLoopColors.green700,
                   shape: RoundedRectangleBorder(
@@ -480,7 +393,58 @@ class _AdminPoolsTab extends StatelessWidget {
                           ? ThreadLoopColors.problemText
                           : ThreadLoopColors.green600,
                     ),
-                    if (pool.status == PoolStatus.ready) ...[
+                    if (pool.recyclerName != null ||
+                        pool.collectorName != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        [
+                          if (pool.recyclerName != null)
+                            'Recycler: ${pool.recyclerName}',
+                          if (pool.collectorName != null)
+                            'Collector: ${pool.collectorName}',
+                          '${pool.pickupIds.length} pickups',
+                          if (pool.totalAmountInr != null)
+                            'Pay ₹${pool.totalAmountInr}',
+                        ].join(' · '),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: ThreadLoopColors.muted,
+                        ),
+                      ),
+                    ],
+                    if (pool.status == PoolStatus.ready &&
+                        pool.recyclerId != null &&
+                        pool.recyclerAccepted == null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: ThreadLoopColors.attentionBg,
+                          borderRadius:
+                              BorderRadius.circular(ThreadLoopRadii.sm),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.hourglass_top_rounded,
+                                size: 16,
+                                color: ThreadLoopColors.attentionText),
+                            SizedBox(width: 8),
+                            Text(
+                              'Waiting for recycler confirmation',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: ThreadLoopColors.attentionText,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    if (pool.status == PoolStatus.ready &&
+                        pool.recyclerId == null) ...[
                       const SizedBox(height: 12),
                       SizedBox(
                         width: double.infinity,
@@ -510,98 +474,19 @@ class _AdminPoolsTab extends StatelessWidget {
     );
   }
 
-  void _openCreatePoolDialog(BuildContext context) {
-    final areaCtrl = TextEditingController(text: 'tdr5z · Angeripalayam');
-    final kgCtrl = TextEditingController(text: '120');
-    final rateCtrl = TextEditingController(text: '32');
-    final itemCtrl = TextEditingController(text: 'Recycled Cotton Yarn');
-    WasteCategory category = WasteCategory.sortedNatural;
-
-    showDialog<void>(
-      context: context,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (context, setModalState) {
-            return AlertDialog(
-              title: const Text('Create Pool'),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: areaCtrl,
-                      decoration: const InputDecoration(labelText: 'Area cell'),
-                    ),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<WasteCategory>(
-                      value: category,
-                      decoration: const InputDecoration(labelText: 'Category'),
-                      items: WasteCategory.values
-                          .map((c) => DropdownMenuItem(
-                                value: c,
-                                child: Text(c.label),
-                              ))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) {
-                          setModalState(() {
-                            category = v;
-                            rateCtrl.text = ThreadLoopStore.instance
-                                .rateFor(v)
-                                .toString();
-                          });
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: kgCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Total kg'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: rateCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration:
-                          const InputDecoration(labelText: 'Rate (₹/kg)'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: itemCtrl,
-                      decoration: const InputDecoration(
-                          labelText: 'Item made (auto-selected in Batches)'),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogCtx).pop(),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: () {
-                    ThreadLoopStore.instance.createPoolByAdmin(
-                      areaCell: areaCtrl.text,
-                      category: category,
-                      totalKg: double.tryParse(kgCtrl.text) ?? 100,
-                      thresholdKg: 100,
-                      rateInrPerKg: int.tryParse(rateCtrl.text) ?? 25,
-                      targetProduct: itemCtrl.text,
-                    );
-                    Navigator.of(dialogCtx).pop();
-                  },
-                  style: FilledButton.styleFrom(
-                      backgroundColor: ThreadLoopColors.green700),
-                  child: const Text('Create'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+  Future<void> _openPoolBuilder(BuildContext context) async {
+    final pool = await Navigator.of(context).push<PoolItem>(
+      MaterialPageRoute<PoolItem>(builder: (_) => const PoolBuilderScreen()),
     );
+    if (pool != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+              'Pool ${pool.id} created · waiting for ${pool.recyclerName ?? 'recycler'} to confirm'),
+          backgroundColor: ThreadLoopColors.forest900,
+        ),
+      );
+    }
   }
 }
 
@@ -753,8 +638,8 @@ class _AdminVerifyAndRatesTab extends StatelessWidget {
                   label: const Text('Create Collector'),
                   style: FilledButton.styleFrom(
                     backgroundColor: ThreadLoopColors.green700,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 8),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   ),
                 ),
               ],
@@ -1016,12 +901,14 @@ class _AdminVerifyAndRatesTab extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               'Address: ${store.recyclerFactoryAddress}',
-              style: const TextStyle(color: ThreadLoopColors.muted, fontSize: 13),
+              style:
+                  const TextStyle(color: ThreadLoopColors.muted, fontSize: 13),
             ),
             const SizedBox(height: 4),
             Text(
               'PDF File: ${store.recyclerLicensePdfName}',
-              style: const TextStyle(color: ThreadLoopColors.muted, fontSize: 13),
+              style:
+                  const TextStyle(color: ThreadLoopColors.muted, fontSize: 13),
             ),
             const SizedBox(height: 4),
             Text(
@@ -1116,35 +1003,6 @@ class _AdminVerifyAndRatesTab extends StatelessWidget {
   }
 }
 
-class _AdminMapGridPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final gridPaint = Paint()
-      ..color = Colors.white.withOpacity(0.06)
-      ..strokeWidth = 1;
-    for (double x = 0; x < size.width; x += 24) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
-    }
-    for (double y = 0; y < size.height; y += 24) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
-    }
-
-    final zonePaint = Paint()
-      ..color = ThreadLoopColors.mint300.withOpacity(0.28)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
-    canvas.drawCircle(Offset(size.width * 0.28, size.height * 0.62), 28, zonePaint);
-    canvas.drawCircle(Offset(size.width * 0.68, size.height * 0.48), 36, zonePaint);
-
-    final pinPaint = Paint()..color = ThreadLoopColors.mint300;
-    canvas.drawCircle(Offset(size.width * 0.28, size.height * 0.62), 5, pinPaint);
-    canvas.drawCircle(Offset(size.width * 0.68, size.height * 0.48), 5, pinPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
 class _InAppPdfViewerPage extends StatefulWidget {
   const _InAppPdfViewerPage({
     required this.title,
@@ -1237,8 +1095,8 @@ class _InAppPdfViewerPageState extends State<_InAppPdfViewerPage> {
                             margin: const EdgeInsets.all(16),
                             decoration: BoxDecoration(
                               color: ThreadLoopColors.white,
-                              border:
-                                  Border.all(color: ThreadLoopColors.lineStrong),
+                              border: Border.all(
+                                  color: ThreadLoopColors.lineStrong),
                               boxShadow: const [
                                 BoxShadow(
                                   color: Color(0x18000000),
@@ -1247,7 +1105,8 @@ class _InAppPdfViewerPageState extends State<_InAppPdfViewerPage> {
                                 ),
                               ],
                             ),
-                            child: Image.memory(_pageBytes!, fit: BoxFit.contain),
+                            child:
+                                Image.memory(_pageBytes!, fit: BoxFit.contain),
                           ),
                         ),
                       ),
@@ -1292,8 +1151,7 @@ class _InAppPdfViewerPageState extends State<_InAppPdfViewerPage> {
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
                         color: ThreadLoopColors.white,
-                        borderRadius:
-                            BorderRadius.circular(ThreadLoopRadii.md),
+                        borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
                         border: Border.all(color: ThreadLoopColors.lineStrong),
                       ),
                       child: Column(
@@ -1347,8 +1205,8 @@ class _InAppPdfViewerPageState extends State<_InAppPdfViewerPage> {
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
                                 color: ThreadLoopColors.mint50,
-                                borderRadius: BorderRadius.circular(
-                                    ThreadLoopRadii.sm),
+                                borderRadius:
+                                    BorderRadius.circular(ThreadLoopRadii.sm),
                               ),
                               child: Text(
                                 _fallbackNote!,

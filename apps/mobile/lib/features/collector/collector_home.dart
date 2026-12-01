@@ -1,13 +1,105 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/threadloop_models.dart';
 import '../../services/threadloop_store.dart';
 import '../../widgets/design_components.dart';
+import '../../widgets/pickup_map.dart';
 
-class CollectorHomeScreen extends StatelessWidget {
+class CollectorHomeScreen extends StatefulWidget {
   const CollectorHomeScreen({super.key});
+
+  @override
+  State<CollectorHomeScreen> createState() => _CollectorHomeScreenState();
+}
+
+class _CollectorHomeScreenState extends State<CollectorHomeScreen> {
+  bool _showMap = true;
+  bool _sortNearest = false;
+  bool _locating = false;
+  LatLng? _myPos;
+  PickupItem? _focused;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshDistances(requestPermission: false);
+  }
+
+  /// Gets the collector's GPS position and recomputes each stop's distance.
+  /// Returns an error message, or null on success.
+  Future<String?> _refreshDistances({required bool requestPermission}) async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        return 'Turn on location services to sort by nearest.';
+      }
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied && requestPermission) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied ||
+          perm == LocationPermission.deniedForever) {
+        return 'Location permission is needed to sort by nearest.';
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.high,
+        timeLimit: const Duration(seconds: 15),
+      );
+      final me = LatLng(pos.latitude, pos.longitude);
+      for (final p in ThreadLoopStore.instance.myCollectorStops) {
+        if (p.lat == null || p.lng == null) continue;
+        p.distanceKm = Geolocator.distanceBetween(
+                pos.latitude, pos.longitude, p.lat!, p.lng!) /
+            1000;
+      }
+      if (mounted) setState(() => _myPos = me);
+      return null;
+    } catch (e) {
+      return 'Could not get your location: $e';
+    }
+  }
+
+  Future<void> _sortByNearest() async {
+    setState(() => _locating = true);
+    final err = await _refreshDistances(requestPermission: true);
+    if (!mounted) return;
+    setState(() {
+      _locating = false;
+      if (err == null) _sortNearest = true;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(err ?? 'Stops sorted — nearest to you is on top'),
+      ),
+    );
+  }
+
+  /// Opens the whole remaining route (in list order) in Google Maps.
+  Future<void> _openFullRoute(List<PickupItem> stops) async {
+    final pending = stops
+        .where((p) => p.status != PickupStatus.collected)
+        .map((p) =>
+            (p.lat != null && p.lng != null) ? '${p.lat},${p.lng}' : p.address)
+        .toList();
+    if (pending.isEmpty) return;
+    final dest = Uri.encodeComponent(pending.last);
+    final waypoints = pending.length > 1
+        ? '&waypoints=${Uri.encodeComponent(pending.sublist(0, pending.length - 1).join('|'))}'
+        : '';
+    final uri = Uri.parse(
+      'https://www.google.com/maps/dir/?api=1&destination=$dest$waypoints&travelmode=driving',
+    );
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open Google Maps')),
+      );
+    }
+  }
 
   Future<void> _openDirections(BuildContext context, PickupItem p) async {
     final dest = (p.lat != null && p.lng != null)
@@ -34,8 +126,8 @@ class CollectorHomeScreen extends StatelessWidget {
     if (!ok && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-            content:
-                Text('Could not open maps for ${store.recyclerFactoryAddress}')),
+            content: Text(
+                'Could not open maps for ${store.recyclerFactoryAddress}')),
       );
     }
   }
@@ -85,21 +177,30 @@ class CollectorHomeScreen extends StatelessWidget {
     return AnimatedBuilder(
       animation: store,
       builder: (context, _) {
-        // Hide rejected and cancelled pickups; sort remaining by distance ascending
-        final stops = store.pickups
+        // Only the manufacturers in pools assigned to this collector.
+        // Hide rejected/cancelled; sort by distance (GPS-based after "Nearest").
+        final myPools = store.myCollectorPools;
+        final stops = store.myCollectorStops
             .where((p) =>
                 p.status != PickupStatus.rejected &&
                 p.status != PickupStatus.cancelled)
             .toList()
-          ..sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
+          ..sort((a, b) {
+            if (_sortNearest) {
+              final ac = a.status == PickupStatus.collected ? 1 : 0;
+              final bc = b.status == PickupStatus.collected ? 1 : 0;
+              if (ac != bc) return ac - bc;
+            }
+            return a.distanceKm.compareTo(b.distanceKm);
+          });
 
         final totalKm = stops.fold<double>(0, (s, p) => s + p.distanceKm);
         final allStopsCollected = stops.isNotEmpty &&
             stops.every((p) => p.status == PickupStatus.collected);
         final hasPendingDelivery =
-            store.pools.any((p) => p.status != PoolStatus.delivered);
+            myPools.any((p) => p.status != PoolStatus.delivered);
         final hasDeliveredPool =
-            store.pools.any((p) => p.status == PoolStatus.delivered);
+            myPools.any((p) => p.status == PoolStatus.delivered);
         final uncollectedBatches =
             store.batches.where((b) => !b.collected).toList();
 
@@ -134,311 +235,487 @@ class CollectorHomeScreen extends StatelessWidget {
               ),
             ],
           ),
-          body: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              // Map Placeholder at top
-              Container(
-                height: 176,
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: ThreadLoopColors.forest900,
-                  borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
-                  border: Border.all(
-                      color: ThreadLoopColors.mint300.withOpacity(0.25)),
-                ),
-                child: Stack(
+          body: _showMap
+              ? _buildMapView(context, stops, totalKm)
+              : ListView(
+                  padding: const EdgeInsets.all(16),
                   children: [
-                    Positioned.fill(
-                      child: CustomPaint(
-                        painter: _MapGridPlaceholderPainter(),
+                    _viewToggle(stops, totalKm),
+                    const SizedBox(height: 4),
+                    const SizedBox(height: 16),
+                    if (allStopsCollected && hasPendingDelivery) ...[
+                      _DeliverToFactoryCard(
+                        factoryName: store.recyclerFactoryName,
+                        factoryAddress: store.recyclerFactoryAddress,
+                        factoryPhone: store.recyclerFactoryPhone,
+                        onDirections: () => _openFactoryDirections(context),
+                      ),
+                      const SizedBox(height: 16),
+                    ] else if (allStopsCollected && hasDeliveredPool) ...[
+                      _CollectOutputProductCard(
+                        factoryName: store.recyclerFactoryName,
+                        factoryAddress: store.recyclerFactoryAddress,
+                        pendingBatchCount: uncollectedBatches.length,
+                        onScanOutputQr: uncollectedBatches.isNotEmpty
+                            ? () => _scanOutputBatchQr(context)
+                            : null,
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    Text(
+                      _sortNearest
+                          ? 'Pickup Stops (nearest to you first)'
+                          : 'Pickup Stops (${myPools.length} pool${myPools.length == 1 ? '' : 's'})',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: ThreadLoopColors.ink,
                       ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    const SizedBox(height: 10),
+                    if (stops.isEmpty)
+                      Container(
+                        padding: const EdgeInsets.all(20),
+                        decoration: BoxDecoration(
+                          color: ThreadLoopColors.white,
+                          borderRadius:
+                              BorderRadius.circular(ThreadLoopRadii.md),
+                          border: Border.all(color: ThreadLoopColors.line),
+                        ),
+                        child: const Text(
+                          'No pool assigned to you yet. Stops appear here once Admin creates a pool for you.',
+                          style: TextStyle(color: ThreadLoopColors.muted),
+                        ),
+                      )
+                    else
+                      ...List.generate(stops.length, (i) {
+                        final p = stops[i];
+                        final isCollected = p.status == PickupStatus.collected;
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: ThreadLoopColors.white,
+                            borderRadius:
+                                BorderRadius.circular(ThreadLoopRadii.md),
+                            border:
+                                Border.all(color: ThreadLoopColors.lineStrong),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: ThreadLoopColors.forest800,
-                                  borderRadius: BorderRadius.circular(
-                                      ThreadLoopRadii.pill),
-                                ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.map_outlined,
-                                        size: 14,
-                                        color: ThreadLoopColors.mint300),
-                                    SizedBox(width: 6),
-                                    Text(
-                                      'Route Map Placeholder',
-                                      style: TextStyle(
-                                        color: ThreadLoopColors.white,
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'Stop #${i + 1} · ${p.sellerName}',
+                                      style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                        color: ThreadLoopColors.ink,
+                                      ),
+                                    ),
+                                  ),
+                                  StatusChip(
+                                    label: p.status.label,
+                                    tone: isCollected
+                                        ? StatusTone.ok
+                                        : StatusTone.attention,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      p.address,
+                                      style: const TextStyle(
+                                        color: ThreadLoopColors.muted,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: ThreadLoopColors.mint50,
+                                      borderRadius: BorderRadius.circular(
+                                          ThreadLoopRadii.pill),
+                                    ),
+                                    child: Text(
+                                      '${p.distanceKm.toStringAsFixed(1)} km',
+                                      style: const TextStyle(
+                                        fontFamily: 'monospace',
                                         fontSize: 12,
-                                        fontWeight: FontWeight.w600,
+                                        fontWeight: FontWeight.w700,
+                                        color: ThreadLoopColors.green700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  FabricChip(fabric: p.fabric),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    p.verifiedKg != null
+                                        ? '${p.verifiedKg!.toStringAsFixed(1)} kg · ₹${p.finalInr}'
+                                        : 'Est. ${p.declaredKg.toStringAsFixed(1)} kg',
+                                    style: const TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (!isCollected) ...[
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: SizedBox(
+                                        height: 48,
+                                        child: FilledButton.icon(
+                                          onPressed: () =>
+                                              _scanAndVerify(context, p),
+                                          icon: const Icon(
+                                              Icons.qr_code_scanner,
+                                              size: 18),
+                                          label: const Text('Scan QR & Verify'),
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor:
+                                                ThreadLoopColors.green700,
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                      ThreadLoopRadii.sm),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    SizedBox(
+                                      width: 48,
+                                      height: 48,
+                                      child: OutlinedButton(
+                                        onPressed: () =>
+                                            _openDirections(context, p),
+                                        style: OutlinedButton.styleFrom(
+                                          padding: EdgeInsets.zero,
+                                          foregroundColor:
+                                              ThreadLoopColors.green700,
+                                          side: const BorderSide(
+                                              color: ThreadLoopColors.green700),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                                ThreadLoopRadii.sm),
+                                          ),
+                                        ),
+                                        child: const Icon(
+                                            Icons.location_on_outlined,
+                                            size: 22),
                                       ),
                                     ),
                                   ],
                                 ),
-                              ),
-                              Text(
-                                '${stops.length} stops · ${totalKm.toStringAsFixed(1)} km',
-                                style: const TextStyle(
-                                  fontFamily: 'monospace',
-                                  color: ThreadLoopColors.mint300,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
+                              ],
                             ],
                           ),
-                          const Text(
-                            'Stops ordered by nearest distance first.',
-                            style: TextStyle(
-                              color: ThreadLoopColors.mist,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                        );
+                      }),
                   ],
                 ),
-              ),
-              const SizedBox(height: 16),
-              if (allStopsCollected && hasPendingDelivery) ...[
-                _DeliverToFactoryCard(
-                  factoryName: store.recyclerFactoryName,
-                  factoryAddress: store.recyclerFactoryAddress,
-                  factoryPhone: store.recyclerFactoryPhone,
-                  onDirections: () => _openFactoryDirections(context),
-                ),
-                const SizedBox(height: 16),
-              ] else if (allStopsCollected && hasDeliveredPool) ...[
-                _CollectOutputProductCard(
-                  factoryName: store.recyclerFactoryName,
-                  factoryAddress: store.recyclerFactoryAddress,
-                  pendingBatchCount: uncollectedBatches.length,
-                  onScanOutputQr: uncollectedBatches.isNotEmpty
-                      ? () => _scanOutputBatchQr(context)
-                      : null,
-                ),
-                const SizedBox(height: 16),
-              ],
-              const Text(
-                'Pickup Stops (nearest first)',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: ThreadLoopColors.ink,
-                ),
-              ),
-              const SizedBox(height: 10),
-              if (stops.isEmpty)
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: ThreadLoopColors.white,
-                    borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
-                    border: Border.all(color: ThreadLoopColors.line),
-                  ),
-                  child: const Text(
-                    'No active stops right now.',
-                    style: TextStyle(color: ThreadLoopColors.muted),
-                  ),
-                )
-              else
-                ...List.generate(stops.length, (i) {
-                  final p = stops[i];
-                  final isCollected = p.status == PickupStatus.collected;
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: ThreadLoopColors.white,
-                      borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
-                      border: Border.all(color: ThreadLoopColors.lineStrong),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Stop #${i + 1} · ${p.sellerName}',
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: ThreadLoopColors.ink,
-                                ),
-                              ),
-                            ),
-                            StatusChip(
-                              label: p.status.label,
-                              tone: isCollected
-                                  ? StatusTone.ok
-                                  : StatusTone.attention,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                p.address,
-                                style: const TextStyle(
-                                  color: ThreadLoopColors.muted,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: ThreadLoopColors.mint50,
-                                borderRadius:
-                                    BorderRadius.circular(ThreadLoopRadii.pill),
-                              ),
-                              child: Text(
-                                '${p.distanceKm.toStringAsFixed(1)} km',
-                                style: const TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: ThreadLoopColors.green700,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            FabricChip(fabric: p.fabric),
-                            const SizedBox(width: 8),
-                            Text(
-                              p.verifiedKg != null
-                                  ? '${p.verifiedKg!.toStringAsFixed(1)} kg · ₹${p.finalInr}'
-                                  : 'Est. ${p.declaredKg.toStringAsFixed(1)} kg',
-                              style: const TextStyle(
-                                fontFamily: 'monospace',
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (!isCollected) ...[
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: SizedBox(
-                                  height: 48,
-                                  child: FilledButton.icon(
-                                    onPressed: () =>
-                                        _scanAndVerify(context, p),
-                                    icon: const Icon(Icons.qr_code_scanner,
-                                        size: 18),
-                                    label: const Text('Scan QR & Verify'),
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor:
-                                          ThreadLoopColors.green700,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(
-                                            ThreadLoopRadii.sm),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              SizedBox(
-                                width: 48,
-                                height: 48,
-                                child: OutlinedButton(
-                                  onPressed: () =>
-                                      _openDirections(context, p),
-                                  style: OutlinedButton.styleFrom(
-                                    padding: EdgeInsets.zero,
-                                    foregroundColor:
-                                        ThreadLoopColors.green700,
-                                    side: const BorderSide(
-                                        color: ThreadLoopColors.green700),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(
-                                          ThreadLoopRadii.sm),
-                                    ),
-                                  ),
-                                  child: const Icon(
-                                      Icons.location_on_outlined,
-                                      size: 22),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ],
-                    ),
-                  );
-                }),
-            ],
-          ),
         );
       },
     );
   }
-}
 
-class _MapGridPlaceholderPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final gridPaint = Paint()
-      ..color = Colors.white.withOpacity(0.06)
-      ..strokeWidth = 1;
-    for (double x = 0; x < size.width; x += 24) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
-    }
-    for (double y = 0; y < size.height; y += 24) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
-    }
-
-    final routePaint = Paint()
-      ..color = ThreadLoopColors.mint300.withOpacity(0.55)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.5
-      ..strokeCap = StrokeCap.round;
-
-    final path = Path()
-      ..moveTo(28, size.height * 0.72)
-      ..quadraticBezierTo(size.width * 0.35, size.height * 0.30,
-          size.width * 0.55, size.height * 0.55)
-      ..quadraticBezierTo(size.width * 0.76, size.height * 0.78,
-          size.width - 32, size.height * 0.38);
-    canvas.drawPath(path, routePaint);
-
-    final pinPaint = Paint()..color = ThreadLoopColors.logoVolt;
-    canvas.drawCircle(Offset(28, size.height * 0.72), 5, pinPaint);
-    canvas.drawCircle(
-        Offset(size.width * 0.55, size.height * 0.55), 5, pinPaint);
-    canvas.drawCircle(Offset(size.width - 32, size.height * 0.38), 5, pinPaint);
+  Widget _viewToggle(List<PickupItem> stops, double totalKm) {
+    return Row(
+      children: [
+        Expanded(
+          child: SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(
+                  value: true,
+                  icon: Icon(Icons.map_outlined, size: 18),
+                  label: Text('Map')),
+              ButtonSegment(
+                  value: false,
+                  icon: Icon(Icons.list_alt_outlined, size: 18),
+                  label: Text('List')),
+            ],
+            selected: {_showMap},
+            showSelectedIcon: false,
+            style: SegmentedButton.styleFrom(
+              selectedBackgroundColor: ThreadLoopColors.mint100,
+              selectedForegroundColor: ThreadLoopColors.forest900,
+            ),
+            onSelectionChanged: (v) => setState(() => _showMap = v.first),
+          ),
+        ),
+        const SizedBox(width: 8),
+        FilterChip(
+          selected: _sortNearest,
+          showCheckmark: false,
+          avatar: _locating
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Icon(Icons.near_me_outlined,
+                  size: 18,
+                  color: _sortNearest
+                      ? ThreadLoopColors.forest900
+                      : ThreadLoopColors.green700),
+          label: const Text('Nearest'),
+          selectedColor: ThreadLoopColors.mint100,
+          onSelected: _locating ? null : (_) => _sortByNearest(),
+        ),
+      ],
+    );
   }
 
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  Widget _buildMapView(
+      BuildContext context, List<PickupItem> stops, double totalKm) {
+    final located = stops.where((p) => pickupLatLng(p) != null).toList();
+    final points = [
+      ...located.map((p) => pickupLatLng(p)!),
+      if (_myPos != null) _myPos!,
+    ];
+    final MapOptions options = points.length >= 2
+        ? MapOptions(
+            initialCameraFit: CameraFit.coordinates(
+              coordinates: points,
+              padding: const EdgeInsets.fromLTRB(40, 60, 40, 200),
+              maxZoom: 15,
+            ),
+            onTap: (_, __) => setState(() => _focused = null),
+          )
+        : MapOptions(
+            initialCenter: points.isNotEmpty ? points.first : kTiruppurCenter,
+            initialZoom: 14,
+          );
+    final focused =
+        _focused != null && stops.contains(_focused) ? _focused : null;
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: _viewToggle(stops, totalKm),
+        ),
+        Expanded(
+          child: Stack(
+            children: [
+              FlutterMap(
+                key: ValueKey(
+                    'collector-map-${located.length}-${_myPos != null}'),
+                options: options,
+                children: [
+                  threadLoopTileLayer(),
+                  MarkerLayer(
+                    markers: [
+                      if (_myPos != null)
+                        Marker(
+                          point: _myPos!,
+                          width: 22,
+                          height: 22,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF2563EB),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                  color: ThreadLoopColors.white, width: 3),
+                              boxShadow: const [
+                                BoxShadow(
+                                    color: Color(0x552563EB), blurRadius: 8),
+                              ],
+                            ),
+                          ),
+                        ),
+                      for (var i = 0; i < stops.length; i++)
+                        if (pickupLatLng(stops[i]) != null)
+                          pinMarker(
+                            point: pickupLatLng(stops[i])!,
+                            size: stops[i] == focused ? 48 : 40,
+                            pin: MapPin(
+                              color: stops[i].status == PickupStatus.collected
+                                  ? kPinSelectedGreen
+                                  : pinColorForPickup(stops[i]),
+                              label: '${i + 1}',
+                              done: stops[i].status == PickupStatus.collected,
+                              size: stops[i] == focused ? 48 : 40,
+                            ),
+                            onTap: () => setState(() => _focused = stops[i]),
+                          ),
+                    ],
+                  ),
+                  threadLoopAttribution(),
+                ],
+              ),
+              Positioned(
+                top: 10,
+                left: 10,
+                child: MapLegend(
+                  entries: [
+                    ...materialLegendEntries(includeSelected: false),
+                    const LegendEntry('Collected', kPinSelectedGreen),
+                    const LegendEntry('You', Color(0xFF2563EB)),
+                  ],
+                ),
+              ),
+              Positioned(
+                top: 10,
+                right: 10,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: ThreadLoopColors.forest900,
+                        borderRadius:
+                            BorderRadius.circular(ThreadLoopRadii.pill),
+                      ),
+                      child: Text(
+                        '${stops.length} stops${_myPos != null ? ' · ${totalKm.toStringAsFixed(1)} km' : ''}',
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          color: ThreadLoopColors.mint300,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (stops.any((p) => p.status != PickupStatus.collected))
+                      FilledButton.icon(
+                        onPressed: () => _openFullRoute(stops),
+                        icon: const Icon(Icons.route_outlined, size: 18),
+                        label: const Text('Route in Google Maps'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: ThreadLoopColors.green700,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (stops.isEmpty)
+                Center(
+                  child: Container(
+                    margin: const EdgeInsets.all(32),
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: ThreadLoopColors.white,
+                      borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+                    ),
+                    child: const Text(
+                      'No pool assigned to you yet. Stops appear here once Admin creates a pool for you.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+              if (focused != null)
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: 12,
+                  child: _stopCard(context, focused, stops.indexOf(focused)),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _stopCard(BuildContext context, PickupItem p, int index) {
+    final isCollected = p.status == PickupStatus.collected;
+    return Material(
+      elevation: 6,
+      color: ThreadLoopColors.white,
+      borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Stop #${index + 1} · ${p.sellerName}',
+                    style: const TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                StatusChip(
+                  label: p.status.label,
+                  tone: isCollected ? StatusTone.ok : StatusTone.attention,
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text(p.address,
+                style: const TextStyle(
+                    fontSize: 12, color: ThreadLoopColors.muted)),
+            const SizedBox(height: 6),
+            Text(
+              '${pickupMaterialLabel(p)} · ${p.declaredKg.toStringAsFixed(1)} kg · ₹${p.finalInr ?? p.estInr}'
+              '${_myPos != null ? ' · ${p.distanceKm.toStringAsFixed(1)} km away' : ''}',
+              style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700),
+            ),
+            if (!isCollected) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _openDirections(context, p),
+                      icon: const Icon(Icons.directions_outlined, size: 18),
+                      label: const Text('Directions'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: ThreadLoopColors.green700,
+                        side:
+                            const BorderSide(color: ThreadLoopColors.green700),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: () => _scanAndVerify(context, p),
+                      icon: const Icon(Icons.qr_code_scanner, size: 18),
+                      label: const Text('Scan QR'),
+                      style: FilledButton.styleFrom(
+                          backgroundColor: ThreadLoopColors.green700),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _QrScannerPage extends StatefulWidget {
@@ -465,7 +742,8 @@ class _QrScannerPageState extends State<_QrScannerPage> {
         return;
       } else {
         setState(() {
-          _mismatchMsg = 'Scanned "$raw" — expected ${widget.expectedPickup.qrToken}';
+          _mismatchMsg =
+              'Scanned "$raw" — expected ${widget.expectedPickup.qrToken}';
         });
       }
     }
@@ -510,8 +788,7 @@ class _QrScannerPageState extends State<_QrScannerPage> {
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
                         color: ThreadLoopColors.problemBg,
-                        borderRadius:
-                            BorderRadius.circular(ThreadLoopRadii.sm),
+                        borderRadius: BorderRadius.circular(ThreadLoopRadii.sm),
                       ),
                       child: Text(
                         _mismatchMsg!,

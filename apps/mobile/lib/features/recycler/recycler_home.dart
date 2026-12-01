@@ -122,7 +122,8 @@ class _PoolsAndGateTab extends StatelessWidget {
         final activePools = store.pools
             .where((p) =>
                 p.status != PoolStatus.delivered &&
-                p.status != PoolStatus.declined)
+                p.status != PoolStatus.declined &&
+                (p.recyclerId == null || p.recyclerId == store.userId))
             .toList();
 
         return ListView(
