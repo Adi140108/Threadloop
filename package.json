@@ -11,5 +11,11 @@
     "dev:web": "npm run dev --workspace=apps/web",
     "build:web": "npm run build --workspace=apps/web",
     "lint:web": "npm run lint --workspace=apps/web"
+  },
+  "overrides": {
+    "jwks-rsa": "$jwks-rsa"
+  },
+  "dependencies": {
+    "jwks-rsa": "3.2.2"
   }
 }
