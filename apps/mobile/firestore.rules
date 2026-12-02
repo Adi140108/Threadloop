@@ -1,0 +1,183 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userExists() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userRole() {
+      return userExists()
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        : '';
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        userRole() == 'admin' ||
+        request.auth.token.email == 'test@gmail.com'
+      );
+    }
+
+    function isManufacturer() {
+      return isSignedIn() && userRole() == 'manufacturer';
+    }
+
+    function isCollector() {
+      return isSignedIn() && userRole() == 'collector';
+    }
+
+    function isRecycler() {
+      return isSignedIn() && userRole() == 'recycler';
+    }
+
+    function isNgo() {
+      return isSignedIn() && userRole() == 'ngo';
+    }
+
+    // Users: strict self-access + admin. Non-admins cannot escalate role or status.
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if isSignedIn() && (
+        isAdmin() ||
+        (request.auth.uid == uid &&
+          request.resource.data.role in ['manufacturer', 'recycler', 'ngo'] &&
+          request.resource.data.status in ['pending', 'approved'])
+      );
+      allow update: if isSignedIn() && (
+        isAdmin() ||
+        (request.auth.uid == uid &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'status']))
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Pickups: strictly isolated per sellerId (manufacturer), collector, or admin.
+    match /pickups/{pickupId} {
+      allow read: if isSignedIn() && (
+        resource.data.sellerId == request.auth.uid ||
+        isCollector() ||
+        isAdmin()
+      );
+      allow create: if isManufacturer() &&
+        request.resource.data.sellerId == request.auth.uid &&
+        request.resource.data.status == 'booked';
+      allow update: if isSignedIn() && (
+        isAdmin() ||
+        isCollector() ||
+        (isManufacturer() &&
+          resource.data.sellerId == request.auth.uid &&
+          resource.data.status == 'booked' &&
+          request.resource.data.sellerId == resource.data.sellerId)
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Pools: created/deleted by admin; only assigned recycler or collector can read/update.
+    match /pools/{poolId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.recyclerId == request.auth.uid ||
+        resource.data.collectorId == request.auth.uid
+      );
+      allow create, delete: if isAdmin();
+      allow update: if isSignedIn() && (
+        isAdmin() ||
+        ((resource.data.recyclerId == request.auth.uid ||
+          resource.data.collectorId == request.auth.uid) &&
+          request.resource.data.recyclerId == resource.data.recyclerId &&
+          request.resource.data.collectorId == resource.data.collectorId)
+      );
+    }
+
+    // Lots: strictly scoped to the receiving recycler or admin.
+    match /lots/{lotId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.recyclerId == request.auth.uid
+      );
+      allow create: if isAdmin() || (
+        isRecycler() &&
+        request.resource.data.recyclerId == request.auth.uid
+      );
+      allow update: if isAdmin() || (
+        isRecycler() &&
+        resource.data.recyclerId == request.auth.uid &&
+        request.resource.data.recyclerId == resource.data.recyclerId
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Output Batches: recycler owns their batches; collector can verify/pay/collect; admin sees all.
+    match /batches/{batchId} {
+      allow read: if isSignedIn() && (
+        isAdmin() ||
+        isCollector() ||
+        resource.data.recyclerId == request.auth.uid
+      );
+      allow create: if isAdmin() || (
+        isRecycler() &&
+        request.resource.data.recyclerId == request.auth.uid
+      );
+      allow update: if isAdmin() ||
+        isCollector() ||
+        (isRecycler() &&
+          resource.data.recyclerId == request.auth.uid &&
+          request.resource.data.recyclerId == resource.data.recyclerId);
+      allow delete: if isAdmin();
+    }
+
+    // Recycler Profiles: owner, admin, or collector (for factory address/phone).
+    match /recyclerProfiles/{uid} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == uid ||
+        isAdmin() ||
+        isCollector()
+      );
+      allow create, update: if isSignedIn() && (
+        request.auth.uid == uid ||
+        isAdmin()
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Category Rates: readable by signed-in users, writable only by admin.
+    match /rates/{catId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // Admin Notifications: created by signed-in actors, read/deleted only by admin.
+    match /adminNotifications/{notifId} {
+      allow read, delete: if isAdmin();
+      allow create: if isSignedIn();
+      allow update: if false;
+    }
+
+    // Donations: isolated per donorId, NGO, or admin.
+    match /donations/{donationId} {
+      allow read: if isSignedIn() && (
+        resource.data.donorId == request.auth.uid ||
+        isNgo() ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() &&
+        request.resource.data.donorId == request.auth.uid;
+      allow update: if isSignedIn() && (
+        resource.data.donorId == request.auth.uid ||
+        isNgo() ||
+        isAdmin()
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

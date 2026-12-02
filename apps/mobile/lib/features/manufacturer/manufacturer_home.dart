@@ -384,35 +384,60 @@ class _MyPickupsTab extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 14),
-                Center(
-                  child: Container(
+                if (p.status == PickupStatus.dispatched ||
+                    p.status == PickupStatus.collected)
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: ThreadLoopColors.white,
+                        borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+                        border: Border.all(color: ThreadLoopColors.line),
+                      ),
+                      child: Column(
+                        children: [
+                          QrImageView(
+                            data: p.qrToken,
+                            version: QrVersions.auto,
+                            size: 168,
+                            backgroundColor: ThreadLoopColors.white,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            p.qrToken,
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 12,
+                              color: ThreadLoopColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else
+                  Container(
+                    width: double.infinity,
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: ThreadLoopColors.white,
+                      color: ThreadLoopColors.mint50,
                       borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
-                      border: Border.all(color: ThreadLoopColors.line),
+                      border: Border.all(color: ThreadLoopColors.mint100),
                     ),
-                    child: Column(
-                      children: [
-                        QrImageView(
-                          data: p.qrToken,
-                          version: QrVersions.auto,
-                          size: 168,
-                          backgroundColor: ThreadLoopColors.white,
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          p.qrToken,
-                          style: const TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 12,
-                            color: ThreadLoopColors.muted,
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      p.status == PickupStatus.booked
+                          ? 'QR will appear after Admin assigns this pickup to a pool and the Recycler accepts it.'
+                          : p.status == PickupStatus.pooled
+                              ? 'Pooled · Waiting for Recycler to accept the pool before generating your pickup QR.'
+                              : 'Pickup QR is not active (${p.status.label}).',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: ThreadLoopColors.green700,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
                 const SizedBox(height: 14),
                 WeighSlipCard(
                   idLabel: p.id,
@@ -983,7 +1008,8 @@ class _SellWasteTabState extends State<_SellWasteTab> {
                 );
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text('Booked ${booked.id} · QR ${booked.qrToken}'),
+                    content: Text(
+                        'Booked ${booked.id} · Waiting for Recycler pool acceptance'),
                     backgroundColor: ThreadLoopColors.forest900,
                   ),
                 );

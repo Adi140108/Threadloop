@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -15,6 +16,15 @@ class ThreadLoopStore extends ChangeNotifier {
 
   bool _demoMode = false;
   bool get isDemoMode => _demoMode;
+
+  final List<StreamSubscription<dynamic>> _fsSubs = [];
+
+  void _cancelFirestoreListeners() {
+    for (final sub in _fsSubs) {
+      sub.cancel();
+    }
+    _fsSubs.clear();
+  }
 
   AppRole? _currentRole;
   AppRole? get currentRole => _currentRole;
@@ -125,6 +135,7 @@ class ThreadLoopStore extends ChangeNotifier {
   }
 
   void _clearAllData() {
+    _cancelFirestoreListeners();
     pickups.clear();
     pools.clear();
     lots.clear();
@@ -459,85 +470,213 @@ class ThreadLoopStore extends ChangeNotifier {
     if (!_firebaseReady) return;
 
     final db = FirebaseFirestore.instance;
-    try {
+
+    // 1. Live Category Rates
+    _fsSubs.add(
+      db.collection('rates').snapshots().listen((snap) {
+        for (final doc in snap.docs) {
+          final cat = WasteCategory.values.firstWhere(
+            (c) => c.name == doc.id,
+            orElse: () => WasteCategory.unsorted,
+          );
+          final paise = (doc.data()['paisePerKg'] as num?)?.toInt();
+          if (paise != null && paise > 0) {
+            categoryRates[cat] = (paise / 100).round();
+          }
+        }
+        notifyListeners();
+      }, onError: (_) {}),
+    );
+
+    // 2. Live Pickups (strictly scoped by role)
+    if (role == AppRole.manufacturer ||
+        role == AppRole.collector ||
+        role == AppRole.admin) {
       Query<Map<String, dynamic>> pickupQuery = db.collection('pickups');
       if (role == AppRole.manufacturer) {
         pickupQuery = pickupQuery.where('sellerId', isEqualTo: uid);
       } else if (role == AppRole.collector) {
-        pickupQuery = pickupQuery
-            .where('status', whereIn: ['booked', 'pooled', 'dispatched']);
+        pickupQuery = pickupQuery.where('status', whereIn: [
+          'booked',
+          'pooled',
+          'scheduled',
+          'collected',
+          'dispatched',
+        ]);
       }
-
-      final pickupSnap = await pickupQuery.get();
-      for (final doc in pickupSnap.docs) {
-        pickups.add(_pickupFromDoc(doc.id, doc.data()));
-      }
-      pickups.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-
-      Query<Map<String, dynamic>> donationQuery = db.collection('donations');
-      if (role == AppRole.manufacturer) {
-        donationQuery = donationQuery.where('donorId', isEqualTo: uid);
-      }
-      final donationSnap = await donationQuery.get();
-      for (final doc in donationSnap.docs) {
-        donations.add(_donationFromDoc(doc.id, doc.data()));
-      }
-    } catch (_) {
-      // Keep strict empty list if query fails or index not created yet
+      _fsSubs.add(
+        pickupQuery.snapshots().listen((snap) {
+          pickups
+            ..clear()
+            ..addAll(snap.docs.map((d) => _pickupFromDoc(d.id, d.data())));
+          pickups.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          notifyListeners();
+        }, onError: (_) {}),
+      );
     }
 
-    // Pools: admin sees all, recycler/collector only the ones assigned to them.
-    try {
+    // 3. Live Pools (strictly scoped by role)
+    if (role == AppRole.admin ||
+        role == AppRole.recycler ||
+        role == AppRole.collector) {
       Query<Map<String, dynamic>> poolQuery = db.collection('pools');
       if (role == AppRole.recycler) {
         poolQuery = poolQuery.where('recyclerId', isEqualTo: uid);
       } else if (role == AppRole.collector) {
         poolQuery = poolQuery.where('collectorId', isEqualTo: uid);
       }
-      if (role == AppRole.admin ||
-          role == AppRole.recycler ||
-          role == AppRole.collector) {
-        final poolSnap = await poolQuery.get();
-        for (final doc in poolSnap.docs) {
-          pools.add(_poolFromDoc(doc.id, doc.data()));
-        }
-        pools.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      }
-    } catch (_) {}
+      _fsSubs.add(
+        poolQuery.snapshots().listen((snap) {
+          pools
+            ..clear()
+            ..addAll(snap.docs.map((d) => _poolFromDoc(d.id, d.data())));
+          pools.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          notifyListeners();
+        }, onError: (_) {}),
+      );
+    }
 
-    // Admin needs the collector and recycler directories to assign pools.
+    // 4. Live Lots (Recycler sees only own lots; Admin sees all)
+    if (role == AppRole.admin || role == AppRole.recycler) {
+      Query<Map<String, dynamic>> lotQuery = db.collection('lots');
+      if (role == AppRole.recycler) {
+        lotQuery = lotQuery.where('recyclerId', isEqualTo: uid);
+      }
+      _fsSubs.add(
+        lotQuery.snapshots().listen((snap) {
+          lots
+            ..clear()
+            ..addAll(snap.docs.map((d) {
+              final data = d.data();
+              final catName = (data['category'] as String?) ?? 'unsorted';
+              final ts = data['createdAt'];
+              final kg = ((data['kgReceived'] as num?) ?? 0).toDouble();
+              return LotItem(
+                id: d.id,
+                poolId: (data['poolId'] as String?) ?? '',
+                kgReceived: kg,
+                kgRemaining: kg,
+                category: WasteCategory.values.firstWhere(
+                  (c) => c.name == catName,
+                  orElse: () => WasteCategory.unsorted,
+                ),
+                targetProduct:
+                    (data['targetProduct'] as String?) ?? 'Recycled Yarn',
+                receivedAt: ts is Timestamp ? ts.toDate() : DateTime.now(),
+              );
+            }));
+          lots.sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
+          notifyListeners();
+        }, onError: (_) {}),
+      );
+    }
+
+    // 5. Live Output Batches (Recycler sees own; Collector & Admin see all)
+    if (role == AppRole.admin ||
+        role == AppRole.recycler ||
+        role == AppRole.collector) {
+      Query<Map<String, dynamic>> batchQuery = db.collection('batches');
+      if (role == AppRole.recycler) {
+        batchQuery = batchQuery.where('recyclerId', isEqualTo: uid);
+      }
+      _fsSubs.add(
+        batchQuery.snapshots().listen((snap) {
+          batches
+            ..clear()
+            ..addAll(snap.docs.map((d) {
+              final data = d.data();
+              final ts = data['createdAt'];
+              final outNo = (data['outputBatchNumber'] as String?) ?? d.id;
+              return OutputBatch(
+                id: d.id,
+                inputBatchNumber: (data['inputBatchNumber'] as String?) ?? '',
+                outputBatchNumber: outNo,
+                itemMade: (data['itemMade'] as String?) ?? 'Recycled Yarn',
+                lotId: (data['inputBatchNumber'] as String?) ?? d.id,
+                kgUsed: ((data['outputKg'] as num?) ?? 0).toDouble(),
+                outputType: 'product',
+                outputKg: ((data['outputKg'] as num?) ?? 0).toDouble(),
+                quantityUnit: (data['quantityUnit'] as String?) ?? 'pcs',
+                qrToken: (data['qrToken'] as String?) ?? 'TL-$outNo',
+                verified: (data['verified'] as bool?) ?? false,
+                paymentApproved: (data['paymentApproved'] as bool?) ?? false,
+                collected: (data['collected'] as bool?) ?? false,
+                rejectKg: 0,
+                rejectDestination: 'Authorised handler',
+                createdAt: ts is Timestamp ? ts.toDate() : DateTime.now(),
+              );
+            }));
+          batches.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          notifyListeners();
+        }, onError: (_) {}),
+      );
+    }
+
+    // 6. Admin-only live directories & notifications
     if (role == AppRole.admin) {
-      try {
-        final colSnap = await db
+      _fsSubs.add(
+        db
             .collection('users')
             .where('role', isEqualTo: AppRole.collector.name)
-            .get();
-        for (final doc in colSnap.docs) {
-          final d = doc.data();
-          collectors.add(CollectorAccount(
-            id: doc.id,
-            name: (d['name'] as String?) ?? 'Collector',
-            phone: (d['phone'] as String?) ?? '',
-            email: (d['email'] as String?) ?? '',
-          ));
-        }
-      } catch (_) {}
-      try {
-        final recSnap = await db
+            .snapshots()
+            .listen((snap) {
+          collectors
+            ..clear()
+            ..addAll(snap.docs.map((doc) {
+              final d = doc.data();
+              return CollectorAccount(
+                id: doc.id,
+                name: (d['name'] as String?) ?? 'Collector',
+                phone: (d['phone'] as String?) ?? '',
+                email: (d['email'] as String?) ?? '',
+              );
+            }));
+          notifyListeners();
+        }, onError: (_) {}),
+      );
+
+      _fsSubs.add(
+        db
             .collection('users')
             .where('role', isEqualTo: AppRole.recycler.name)
-            .get();
-        for (final doc in recSnap.docs) {
-          final d = doc.data();
-          final org = (d['orgName'] as String?)?.trim() ?? '';
-          recyclers.add(RecyclerAccount(
-            id: doc.id,
-            name: org.isNotEmpty ? org : ((d['name'] as String?) ?? 'Recycler'),
-            address: (d['address'] as String?) ?? '',
-            phone: (d['phone'] as String?) ?? '',
-          ));
-        }
-      } catch (_) {}
+            .snapshots()
+            .listen((snap) {
+          recyclers
+            ..clear()
+            ..addAll(snap.docs.map((doc) {
+              final d = doc.data();
+              final org = (d['orgName'] as String?)?.trim() ?? '';
+              return RecyclerAccount(
+                id: doc.id,
+                name: org.isNotEmpty
+                    ? org
+                    : ((d['name'] as String?) ?? 'Recycler'),
+                address: (d['address'] as String?) ?? '',
+                phone: (d['phone'] as String?) ?? '',
+              );
+            }));
+          notifyListeners();
+        }, onError: (_) {}),
+      );
+
+      _fsSubs.add(
+        db.collection('adminNotifications').snapshots().listen((snap) {
+          adminNotifications
+            ..clear()
+            ..addAll(snap.docs.map((doc) {
+              final d = doc.data();
+              final ts = d['createdAt'];
+              return AdminNotificationItem(
+                id: doc.id,
+                title: (d['title'] as String?) ?? 'Update',
+                subtitle: (d['subtitle'] as String?) ?? '',
+                createdAt: ts is Timestamp ? ts.toDate() : DateTime.now(),
+              );
+            }));
+          adminNotifications.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          notifyListeners();
+        }, onError: (_) {}),
+      );
     }
     notifyListeners();
   }
@@ -665,13 +804,48 @@ class ThreadLoopStore extends ChangeNotifier {
     if (role == AppRole.admin) {
       if (email.trim().toLowerCase() == 'test@gmail.com' &&
           password == '123456') {
+        String adminUid = 'admin-fixed';
+        if (_firebaseReady) {
+          try {
+            final cred = await FirebaseAuth.instance.signInWithEmailAndPassword(
+              email: 'test@gmail.com',
+              password: password,
+            );
+            adminUid = cred.user?.uid ?? adminUid;
+          } on FirebaseAuthException catch (e) {
+            if (e.code == 'user-not-found' ||
+                e.code == 'invalid-credential' ||
+                e.code == 'INVALID_LOGIN_CREDENTIALS') {
+              try {
+                final created = await FirebaseAuth.instance
+                    .createUserWithEmailAndPassword(
+                  email: 'test@gmail.com',
+                  password: password,
+                );
+                adminUid = created.user?.uid ?? adminUid;
+              } catch (_) {}
+            }
+          } catch (_) {}
+          try {
+            await FirebaseFirestore.instance
+                .collection('users')
+                .doc(adminUid)
+                .set({
+              'role': AppRole.admin.name,
+              'name': 'ThreadLoop Admin',
+              'orgName': 'ThreadLoop Operations',
+              'email': 'test@gmail.com',
+              'status': 'approved',
+            }, SetOptions(merge: true));
+          } catch (_) {}
+        }
         _demoMode = false;
         _currentRole = AppRole.admin;
-        _userId = 'admin-fixed';
+        _userId = adminUid;
         _userName = 'ThreadLoop Admin';
         _userOrg = 'ThreadLoop Operations';
         _userEmail = 'test@gmail.com';
-        await _loadAccountDataFromFirestore('admin-fixed', AppRole.admin);
+        await _loadAccountDataFromFirestore(adminUid, AppRole.admin);
         notifyListeners();
         return null;
       }
@@ -1171,11 +1345,13 @@ class ThreadLoopStore extends ChangeNotifier {
     }
   }
 
-  /// Pools assigned to the signed-in collector (declined pools are dropped).
+  /// Pools assigned to the signed-in collector that have been accepted by the recycler.
   List<PoolItem> get myCollectorPools {
     return pools
         .where((pool) =>
-            pool.collectorId == _userId && pool.status != PoolStatus.declined)
+            pool.collectorId == _userId &&
+            pool.status != PoolStatus.ready &&
+            pool.status != PoolStatus.declined)
         .toList();
   }
 
@@ -1328,14 +1504,18 @@ class ThreadLoopStore extends ChangeNotifier {
       pool.status = PoolStatus.waitingForDispatch;
       recyclerFreeCapacityKg =
           (recyclerFreeCapacityKg - pool.totalKg).clamp(0, recyclerCapacityKg);
-      adminNotifications.insert(
-        0,
-        AdminNotificationItem(
-          id: 'NTF-${DateTime.now().millisecondsSinceEpoch % 10000}',
-          title: 'Pool ${pool.id} Accepted by Recycler',
-          subtitle: 'Waiting for collector QR scan & dispatch.',
-          createdAt: DateTime.now(),
-        ),
+      for (final p in pickups.where((p) => pool.pickupIds.contains(p.id))) {
+        if (p.status != PickupStatus.pooled) continue;
+        p.status = PickupStatus.dispatched;
+        if (_firebaseReady && !_demoMode) {
+          FirebaseFirestore.instance.collection('pickups').doc(p.id).update({
+            'status': PickupStatus.dispatched.name,
+          });
+        }
+      }
+      _pushAdminNotification(
+        'Pool ${pool.id} Accepted by Recycler',
+        'Pickup QRs active · Waiting for collector scan & dispatch.',
       );
       _dispatchPoolsIfComplete();
     } else {
@@ -1356,14 +1536,9 @@ class ThreadLoopStore extends ChangeNotifier {
           });
         }
       }
-      adminNotifications.insert(
-        0,
-        AdminNotificationItem(
-          id: 'NTF-${DateTime.now().millisecondsSinceEpoch % 10000}',
-          title: 'Pool ${pool.id} Declined',
-          subtitle: '${pool.areaCell} · Needs reassignment.',
-          createdAt: DateTime.now(),
-        ),
+      _pushAdminNotification(
+        'Pool ${pool.id} Declined',
+        '${pool.areaCell} · Needs reassignment.',
       );
     }
     if (_firebaseReady && !_demoMode) {
@@ -1388,15 +1563,9 @@ class ThreadLoopStore extends ChangeNotifier {
       receivedAt: DateTime.now(),
     );
     lots.insert(0, lot);
-    adminNotifications.insert(
-      0,
-      AdminNotificationItem(
-        id: 'NTF-${DateTime.now().millisecondsSinceEpoch % 10000}',
-        title: 'Input Batch $id Received',
-        subtitle:
-            'From ${pool.id} · ${kgReceived.toStringAsFixed(1)} kg · ${pool.targetProduct}',
-        createdAt: DateTime.now(),
-      ),
+    _pushAdminNotification(
+      'Input Batch $id Received',
+      'From ${pool.id} · ${kgReceived.toStringAsFixed(1)} kg · ${pool.targetProduct}',
     );
     if (_firebaseReady && !_demoMode) {
       FirebaseFirestore.instance.collection('pools').doc(pool.id).set({
@@ -1459,15 +1628,9 @@ class ThreadLoopStore extends ChangeNotifier {
       createdAt: DateTime.now(),
     );
     batches.insert(0, batch);
-    adminNotifications.insert(
-      0,
-      AdminNotificationItem(
-        id: 'NTF-${DateTime.now().millisecondsSinceEpoch % 10000}',
-        title: 'Output Batch $outNo Generated',
-        subtitle:
-            'Input: ${batch.inputBatchNumber} · $itemMade · ${quantityGenerated.toStringAsFixed(1)} $unitSuffix',
-        createdAt: DateTime.now(),
-      ),
+    _pushAdminNotification(
+      'Output Batch $outNo Generated',
+      'Input: ${batch.inputBatchNumber} · $itemMade · ${quantityGenerated.toStringAsFixed(1)} $unitSuffix',
     );
     if (_firebaseReady && !_demoMode) {
       FirebaseFirestore.instance.collection('batches').doc(batch.id).set({
@@ -1496,14 +1659,9 @@ class ThreadLoopStore extends ChangeNotifier {
 
   void markBatchCollected(OutputBatch batch) {
     batch.collected = true;
-    adminNotifications.insert(
-      0,
-      AdminNotificationItem(
-        id: 'NTF-${DateTime.now().millisecondsSinceEpoch % 10000}',
-        title: 'Output Batch ${batch.outputBatchNumber} Collected',
-        subtitle: '${batch.itemMade} collected by field collector.',
-        createdAt: DateTime.now(),
-      ),
+    _pushAdminNotification(
+      'Output Batch ${batch.outputBatchNumber} Collected',
+      '${batch.itemMade} collected by field collector.',
     );
     if (_firebaseReady && !_demoMode) {
       FirebaseFirestore.instance.collection('batches').doc(batch.id).set({
@@ -1521,13 +1679,46 @@ class ThreadLoopStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _pushAdminNotification(String title, String subtitle) {
+    final id = 'NTF-${DateTime.now().millisecondsSinceEpoch % 100000}';
+    final item = AdminNotificationItem(
+      id: id,
+      title: title,
+      subtitle: subtitle,
+      createdAt: DateTime.now(),
+    );
+    adminNotifications.insert(0, item);
+    if (_firebaseReady && !_demoMode) {
+      FirebaseFirestore.instance.collection('adminNotifications').doc(id).set({
+        'title': title,
+        'subtitle': subtitle,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    }
+  }
+
   void deleteAdminNotification(AdminNotificationItem item) {
     adminNotifications.removeWhere((n) => n.id == item.id);
+    if (_firebaseReady && !_demoMode) {
+      FirebaseFirestore.instance
+          .collection('adminNotifications')
+          .doc(item.id)
+          .delete();
+    }
     notifyListeners();
   }
 
   void clearAdminNotifications() {
+    final existing = List<AdminNotificationItem>.from(adminNotifications);
     adminNotifications.clear();
+    if (_firebaseReady && !_demoMode) {
+      for (final n in existing) {
+        FirebaseFirestore.instance
+            .collection('adminNotifications')
+            .doc(n.id)
+            .delete();
+      }
+    }
     notifyListeners();
   }
 
@@ -1623,15 +1814,9 @@ class ThreadLoopStore extends ChangeNotifier {
       p.collectorPhone = collector.phone;
     }
 
-    adminNotifications.insert(
-      0,
-      AdminNotificationItem(
-        id: 'NTF-${nowMs % 10000}',
-        title: 'Pool $id created',
-        subtitle:
-            '${selected.length} pickups · ${totalKg.toStringAsFixed(1)} kg · awaiting ${recycler.name}',
-        createdAt: DateTime.now(),
-      ),
+    _pushAdminNotification(
+      'Pool $id created',
+      '${selected.length} pickups · ${totalKg.toStringAsFixed(1)} kg · awaiting ${recycler.name}',
     );
 
     if (_firebaseReady && !_demoMode) {

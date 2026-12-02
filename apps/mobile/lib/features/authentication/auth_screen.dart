@@ -167,27 +167,6 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
-  Future<void> _signInWithGoogle() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-
-    final err = await ThreadLoopStore.instance.signInWithGoogle(
-      role: widget.role,
-    );
-
-    if (!mounted) return;
-    setState(() {
-      _loading = false;
-      _error = err;
-    });
-
-    if (err == null) {
-      _navigateToWorkspace();
-    }
-  }
-
   void _bypass() {
     ThreadLoopStore.instance.enterDemoMode(widget.role);
     _navigateToWorkspace();
@@ -609,39 +588,6 @@ class _AuthScreenState extends State<AuthScreen> {
                           ),
                   ),
                 ),
-
-                // Google Sign-In / Register option (not shown for Collector or Admin)
-                if (widget.role != AppRole.collector &&
-                    widget.role != AppRole.admin) ...[
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: OutlinedButton.icon(
-                      onPressed: _loading ? null : _signInWithGoogle,
-                      icon: const GoogleLogoIcon(size: 20),
-                      label: Text(
-                        _isRegister
-                            ? 'Register with Google'
-                            : 'Continue with Google',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: ThreadLoopColors.ink,
-                        backgroundColor: ThreadLoopColors.white,
-                        side: const BorderSide(
-                            color: ThreadLoopColors.lineStrong),
-                        shape: RoundedRectangleBorder(
-                          borderRadius:
-                              BorderRadius.circular(ThreadLoopRadii.sm),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
 
                 const SizedBox(height: 12),
 
