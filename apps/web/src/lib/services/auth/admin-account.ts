@@ -1,11 +1,18 @@
 import "server-only";
-import type { UserRecord } from "firebase-admin/auth";
-import { ADMIN_CLAIM, COL, loginIdToEmail } from "@threadloop/shared";
+import { randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+import { ADMIN_CLAIM, COL, SHOP_ADMIN_UID } from "@threadloop/shared";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
-import { HttpError } from "@/lib/security/authorization";
 
-export const adminLoginId = () => (process.env.ADMIN_LOGIN_ID || "admin@999").trim();
-export const adminEmail = () => loginIdToEmail(adminLoginId());
+const scrypt = promisify(scryptCb) as (password: string, salt: Buffer, keylen: number) => Promise<Buffer>;
+
+/**
+ * The shop has one admin, checked by this server (not by a Firebase Authentication account, which
+ * others in this shared project could delete). Default ID admin@999 and password 123456; a changed
+ * password is stored as a scrypt hash in tlshop_settings/admin.
+ */
+export const adminLoginId = () => (process.env.ADMIN_LOGIN_ID || "admin@999").trim().toLowerCase();
+const defaultPassword = () => process.env.ADMIN_DEFAULT_PASSWORD || "123456";
 export const adminSettings = () => adminDb().collection(COL.settings).doc("admin");
 
 /**
@@ -17,41 +24,38 @@ export function bypassEnabled() {
   return process.env.NODE_ENV !== "production" || process.env.ADMIN_BYPASS_IN_PRODUCTION === "true";
 }
 
-/**
- * Returns the single fixed admin account, creating it on first use (never resetting its password).
- * The project is shared, so an account that already uses the admin address but wasn't created by the
- * shop is never promoted.
- */
-let ready: UserRecord | null = null;
+const same = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqual(a, b);
 
-export async function ensureAdminAccount(): Promise<UserRecord> {
-  // Checked once per server instance; later sign-ins skip straight to the token.
-  if (ready) return ready;
-  const auth = adminAuth();
-  const email = adminEmail();
-  const [settings, found] = await Promise.all([
-    adminSettings().get(),
-    auth.getUserByEmail(email).catch((e: { code?: string }) => {
-      if (e.code === "auth/user-not-found") return null;
-      throw e;
-    }),
-  ]);
-  const knownUid = settings.get("uid") as string | undefined;
-  let user = found;
-  if (user && user.uid !== knownUid)
-    throw new HttpError(409, `An account using the admin address (${email}) already exists but wasn't created by the shop. Remove it in the Firebase console.`);
+async function hash(password: string) {
+  const salt = randomBytes(16);
+  return `scrypt:${salt.toString("hex")}:${(await scrypt(password, salt, 32)).toString("hex")}`;
+}
 
-  if (!user) {
-    const password = process.env.ADMIN_DEFAULT_PASSWORD;
-    if (!password) throw new HttpError(503, "Set ADMIN_DEFAULT_PASSWORD on the server to create the admin account.");
-    user = await auth.createUser({ email, password, displayName: "ThreadLoop Admin", emailVerified: true });
-    await adminSettings().set({ uid: user.uid, loginId: adminLoginId(), passwordChanged: false, createdAt: Date.now() });
-  }
-  if (user.customClaims?.[ADMIN_CLAIM] !== true) await auth.setCustomUserClaims(user.uid, { ...user.customClaims, [ADMIN_CLAIM]: true });
-  ready = user;
-  return user;
+async function matches(password: string, stored: string | undefined) {
+  if (!stored) return same(Buffer.from(password), Buffer.from(defaultPassword()));
+  const [, salt, want] = stored.split(":");
+  return same(await scrypt(password, Buffer.from(salt, "hex"), 32), Buffer.from(want, "hex"));
+}
+
+/** Is this the admin ID and its current password? */
+export async function checkAdminLogin(id: string, password: string) {
+  const stored = (await adminSettings().get()).get("passwordHash") as string | undefined;
+  const ok = await matches(password, stored); // always compared, so a wrong ID takes the same time
+  return ok && id.trim().toLowerCase() === adminLoginId();
+}
+
+export async function setAdminPassword(next: string) {
+  await adminSettings().set({ passwordHash: await hash(next), passwordChanged: true, changedAt: Date.now() }, { merge: true });
 }
 
 export async function passwordWasChanged() {
   return (await adminSettings().get()).get("passwordChanged") === true;
+}
+
+/** A one-time sign-in token for the admin identity, carrying the shop-admin claim. */
+export async function adminSignInToken() {
+  const auth = adminAuth();
+  // Keep a readable name on the account if it exists; sign-in creates it otherwise.
+  await auth.updateUser(SHOP_ADMIN_UID, { displayName: "ThreadLoop Admin" }).catch(() => {});
+  return auth.createCustomToken(SHOP_ADMIN_UID, { [ADMIN_CLAIM]: true });
 }

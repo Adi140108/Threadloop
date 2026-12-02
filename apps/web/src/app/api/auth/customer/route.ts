@@ -1,6 +1,5 @@
-import { adminAuth } from "@/lib/firebase/admin";
 import { HttpError, route } from "@/lib/security/authorization";
-import { customerBypassEnabled, demoEmail, ensureDemoCustomer } from "@/lib/services/auth/demo-customer";
+import { customerBypassEnabled, demoCustomerToken, demoEmail } from "@/lib/services/auth/demo-customer";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +9,5 @@ export const GET = route(async () => (customerBypassEnabled() ? { bypass: true, 
 /** One click: a sign-in token for the demo customer. */
 export const POST = route(async () => {
   if (!customerBypassEnabled()) throw new HttpError(403, "The demo login is turned off.");
-  const user = await ensureDemoCustomer();
-  return { token: await adminAuth().createCustomToken(user.uid) };
+  return { token: await demoCustomerToken() };
 });

@@ -1,13 +1,12 @@
 "use client";
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { collection, query, where } from "firebase/firestore";
-import { COL, type OrderDoc, type OrderStatus } from "@threadloop/shared";
-import { db } from "@/lib/firebase/client";
+import { useState } from "react";
+import type { OrderStatus } from "@threadloop/shared";
+import { useOrders } from "@/hooks/useShopData";
+import { refreshServer } from "@/hooks/useServer";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/contexts/ToastContext";
 import { useConfirm } from "@/contexts/ConfirmContext";
-import { useLiveQuery } from "@/hooks/useLive";
 import { api } from "@/lib/utils/api";
 import { cld } from "@/lib/integrations/cloudinary";
 import { date, qtyLabel, rupees } from "@/lib/utils/format";
@@ -26,14 +25,14 @@ function Orders() {
   const toast = useToast();
   const confirm = useConfirm();
   const [busy, setBusy] = useState("");
-  const q = useMemo(() => (user ? query(collection(db, COL.orders), where("buyerId", "==", user.uid)) : null), [user]);
-  const { data, error } = useLiveQuery<OrderDoc>(q, [user?.uid]);
+  const { data, error } = useOrders(user ? "mine" : null);
   const list = [...(data || [])].sort((a, b) => b.createdAt - a.createdAt);
 
   async function run(key: string, fn: () => Promise<unknown>) {
     setBusy(key);
     try {
       await fn();
+      await refreshServer();
     } catch (e) {
       toast((e as Error).message, { tone: "error" });
     } finally {

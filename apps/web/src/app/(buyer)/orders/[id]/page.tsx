@@ -2,10 +2,10 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { addressLines, COL, DELIVERY_NOTE, type OrderDoc } from "@threadloop/shared";
+import { addressLines, DELIVERY_NOTE } from "@threadloop/shared";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/contexts/ToastContext";
-import { useLiveDoc } from "@/hooks/useLive";
+import { useOrder } from "@/hooks/useShopData";
 import { date, qtyLabel, rupees } from "@/lib/utils/format";
 import { downloadReceipt } from "@/lib/utils/receipt";
 import { Spinner, StatusChip } from "@/components/ui";
@@ -17,7 +17,7 @@ function OrderView() {
   const confirmed = useSearchParams().get("confirmed") === "1";
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
-  const { data: o, loading } = useLiveDoc<OrderDoc>(user ? `${COL.orders}/${id}` : null);
+  const { data: o, loading } = useOrder(user ? id : null);
   const toast = useToast();
   const [busy, setBusy] = useState(false);
 

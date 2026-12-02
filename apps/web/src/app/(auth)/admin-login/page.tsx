@@ -2,11 +2,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { signInWithCustomToken, signInWithEmailAndPassword, signOut } from "firebase/auth";
-import { ADMIN_CLAIM, loginIdToEmail } from "@threadloop/shared";
+import { signInWithCustomToken } from "firebase/auth";
 import { auth } from "@/lib/firebase/client";
 import { api } from "@/lib/utils/api";
-import { authError } from "@/lib/utils/authError";
 import { useAuth } from "@/contexts/AuthContext";
 import { Spinner } from "@/components/ui";
 import { preloadSplash, useSplash } from "@/components/brand/LoginSplash";
@@ -58,17 +56,13 @@ export default function AdminLogin() {
     setBusy("form");
     setErr("");
     try {
-      const cred = await signInWithEmailAndPassword(auth, loginIdToEmail(id), pw);
-      const t = await cred.user.getIdTokenResult();
-      if (t.claims[ADMIN_CLAIM] !== true) {
-        await signOut(auth);
-        throw new Error("That account isn't the shop admin.");
-      }
+      // Checked by the shop's server, not by a Firebase account.
+      const { token } = await api<{ token: string }>("/api/auth/admin/login", { body: { id, password: pw } });
+      await signInWithCustomToken(auth, token);
       play();
       router.replace("/admin/dashboard");
     } catch (e2) {
-      const code = (e2 as { code?: string }).code;
-      setErr(code ? (code === "auth/invalid-credential" ? "Wrong admin ID or password." : authError(code)) : (e2 as Error).message);
+      setErr((e2 as Error).message);
       setBusy("");
     }
   }

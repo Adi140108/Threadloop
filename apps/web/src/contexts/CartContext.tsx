@@ -1,8 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { doc, getDoc, onSnapshot, setDoc } from "firebase/firestore";
-import { COL, MAX_QTY } from "@threadloop/shared";
-import { db } from "@/lib/firebase/client";
+import { MAX_QTY } from "@threadloop/shared";
+import { api } from "@/lib/utils/api";
 import { useAuth } from "./AuthContext";
 
 export interface CartLine {
@@ -46,7 +45,8 @@ function merge(a: CartLine[], b: CartLine[]) {
 }
 
 /**
- * Guests keep the cart in the browser; signed-in customers keep it in Firestore. Guest items merge in on sign-in.
+ * Guests keep the cart in the browser; signed-in customers keep it on the shop's server (never read
+ * straight from Firestore). Guest items merge in on sign-in.
  * Only product IDs and quantities are stored — the price (retail or wholesale) always comes from the product.
  */
 export function CartProvider({ children }: { children: ReactNode }) {
@@ -54,6 +54,18 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartLine[]>([]);
   const [ready, setReady] = useState(false);
   const uidRef = useRef<string | null>(null);
+
+  // Writes go out one after another, so a slow request can never overwrite a newer cart.
+  const pending = useRef<Promise<unknown>>(Promise.resolve());
+  const writes = useRef(0);
+  const put = useCallback((next: CartLine[]) => {
+    writes.current++;
+    pending.current = pending.current
+      .then(() => api("/api/cart", { method: "PUT", body: { items: next } }))
+      .catch(() => {})
+      .finally(() => writes.current--);
+    return pending.current;
+  }, []);
 
   useEffect(() => {
     if (loading) return;
@@ -65,37 +77,47 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
     uidRef.current = user.uid;
     setReady(false);
-    const ref = doc(db, COL.carts, user.uid);
-    let unsub = () => {};
     let cancelled = false;
+    const fetchCart = () =>
+      api<{ items: CartLine[] }>("/api/cart")
+        .then((r) => clean(r.items))
+        .catch(() => null);
     (async () => {
+      let saved = (await fetchCart()) ?? [];
       const guest = readLocal();
       if (guest.length) {
-        const cur = await getDoc(ref).catch(() => null);
-        await setDoc(ref, { items: merge(clean(cur?.data()?.items), guest), updatedAt: Date.now() }).catch(() => {});
+        saved = merge(saved, guest);
+        await put(saved);
         writeLocal([]);
       }
       if (cancelled) return;
-      unsub = onSnapshot(
-        ref,
-        (s) => {
-          setItems(clean(s.data()?.items));
-          setReady(true);
-        },
-        () => setReady(true),
-      );
+      setItems(saved);
+      setReady(true);
     })();
+    // Pick up changes made elsewhere (another tab, or the cart emptied after payment).
+    const sync = () => {
+      if (document.hidden || writes.current) return;
+      fetchCart().then((r) => {
+        if (r && !cancelled && !writes.current) setItems((cur) => (JSON.stringify(cur) === JSON.stringify(r) ? cur : r));
+      });
+    };
+    const t = setInterval(sync, 15000);
+    window.addEventListener("focus", sync);
     return () => {
       cancelled = true;
-      unsub();
+      clearInterval(t);
+      window.removeEventListener("focus", sync);
     };
-  }, [user, loading]);
+  }, [user, loading, put]);
 
-  const save = useCallback((next: CartLine[]) => {
-    setItems(next);
-    if (uidRef.current) setDoc(doc(db, COL.carts, uidRef.current), { items: next, updatedAt: Date.now() }).catch(() => {});
-    else writeLocal(next);
-  }, []);
+  const save = useCallback(
+    (next: CartLine[]) => {
+      setItems(next);
+      if (uidRef.current) put(next);
+      else writeLocal(next);
+    },
+    [put],
+  );
 
   const value = useMemo<CartState>(
     () => ({
@@ -103,12 +125,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
       ready,
       count: items.length,
       add: (productId, qty) => {
-        const uid = uidRef.current;
-        if (uid && !ready) {
+        if (uidRef.current && !ready) {
           // The saved cart hasn't loaded yet: add to what's on the server instead of replacing it.
-          const ref = doc(db, COL.carts, uid);
-          getDoc(ref)
-            .then((cur) => setDoc(ref, { items: merge(clean(cur.data()?.items), [{ productId, qty }]), updatedAt: Date.now() }))
+          api<{ items: CartLine[] }>("/api/cart")
+            .then((r) => put(merge(clean(r.items), [{ productId, qty }])))
             .catch(() => {});
           return;
         }
@@ -118,7 +138,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         save(qty <= 0 ? items.filter((l) => l.productId !== productId) : items.map((l) => (l.productId === productId ? { ...l, qty: Math.min(MAX_QTY, qty) } : l))),
       remove: (productId) => save(items.filter((l) => l.productId !== productId)),
     }),
-    [items, ready, save],
+    [items, ready, save, put],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

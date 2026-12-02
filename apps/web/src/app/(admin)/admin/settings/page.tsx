@@ -1,13 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
-import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from "firebase/auth";
-import { auth } from "@/lib/firebase/client";
 import { api } from "@/lib/utils/api";
-import { authError } from "@/lib/utils/authError";
 import { useToast } from "@/contexts/ToastContext";
 import { Field, PageHeader, Spinner } from "@/components/ui";
 
-/** Change the admin password (Firebase re-checks the current one first). */
+/** Change the admin password (the shop's server checks the current one first). */
 export default function Settings() {
   const toast = useToast();
   const [setup, setSetup] = useState<{ loginId: string; bypass: boolean } | null>(null);
@@ -29,22 +26,16 @@ export default function Settings() {
     if (next.length < 8) return setErr("Use at least 8 characters for the new password.");
     if (next !== confirm) return setErr("The new passwords don't match.");
     if (next === current) return setErr("Choose a password different from the current one.");
-    const user = auth.currentUser;
-    if (!user?.email) return setErr("Please sign in again.");
     setBusy(true);
     try {
-      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, current));
-      await updatePassword(user, next);
-      await user.getIdToken(true);
-      await api("/api/auth/password-changed", { method: "POST" });
+      await api("/api/auth/admin/password", { body: { current, next } });
       setCurrent("");
       setNext("");
       setConfirm("");
       setDone(true);
       toast("Password changed");
     } catch (e2) {
-      const code = (e2 as { code?: string }).code;
-      setErr(code === "auth/invalid-credential" || code === "auth/wrong-password" ? "The current password is wrong." : code ? authError(code) : (e2 as Error).message);
+      setErr((e2 as Error).message);
     } finally {
       setBusy(false);
     }

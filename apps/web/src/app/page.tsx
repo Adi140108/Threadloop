@@ -1,10 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useMemo } from "react";
-import { collection, query, where } from "firebase/firestore";
-import { COL, type ProductDoc } from "@threadloop/shared";
-import { db } from "@/lib/firebase/client";
-import { useLiveQuery } from "@/hooks/useLive";
+import { useLiveProducts } from "@/hooks/useShopData";
 import { ClosedLoop } from "@/components/loop/ClosedLoop";
 import { SiteFooter, SiteHeader } from "@/components/layout/SiteChrome";
 import { ProductCard } from "@/components/marketplace/ProductCard";
@@ -16,8 +12,7 @@ const STEPS = [
 ];
 
 export default function Home() {
-  const q = useMemo(() => query(collection(db, COL.products), where("status", "==", "live")), []);
-  const { data: products } = useLiveQuery<ProductDoc>(q);
+  const { data: products } = useLiveProducts();
   const picks = [...(products || [])].sort((a, b) => Number(b.featured) - Number(a.featured) || b.createdAt - a.createdAt).slice(0, 8);
 
   return (

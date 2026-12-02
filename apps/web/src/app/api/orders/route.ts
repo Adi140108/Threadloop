@@ -16,6 +16,18 @@ import { body, HttpError, requireUser, route } from "@/lib/security/authorizatio
 import { getProfile } from "@/lib/services/customers";
 import { cancelInTx, listedProducts } from "@/lib/services/payments";
 
+export const dynamic = "force-dynamic";
+
+/** The signed-in customer's orders, or (admin, ?all=1) every order, newest first. */
+export const GET = route(async (req) => {
+  const all = new URL(req.url).searchParams.get("all") === "1";
+  const me = await requireUser(req, { admin: all });
+  const col = adminDb().collection(COL.orders);
+  const snap = all ? await col.get() : await col.where("buyerId", "==", me.uid).get();
+  const orders = snap.docs.map((d) => ({ id: d.id, ...(d.data() as OrderDoc) })).sort((a, b) => b.createdAt - a.createdAt);
+  return { orders };
+});
+
 /**
  * Creates an unpaid order (stock is held for it) ready for the payment step. Prices and the
  * retail/wholesale tier are worked out here from the quantity — nothing the browser sends about

@@ -75,7 +75,7 @@ async function cleanup() {
   const logs = await db.collection("tlshop_audit").where("at", ">=", startedAt).get();
   for (const d of logs.docs) {
     const x = d.data();
-    if (touched.has(x.entityId) || made.users.includes(x.actorId) || x.action === "admin.bypass-signin") await d.ref.delete();
+    if (touched.has(x.entityId) || made.users.includes(x.actorId) || ["admin.bypass-signin", "admin.signin", "admin.password-changed"].includes(x.action)) await d.ref.delete();
   }
   for (const uid of made.users) await auth.deleteUser(uid).catch(() => {});
   console.log(`cleanup: removed ${made.products.length} products, ${made.orders.length} orders, ${made.categories.length} test categories, ${made.fabrics.length} test fabric types, ${made.users.length} test customers`);
@@ -89,7 +89,28 @@ async function main() {
   check("bypass issues a sign-in token", bp.status === 200 && !!bp.j.token, JSON.stringify(bp.j.error));
   const admin = await idTokenFrom(bp.j.token);
   const claims = JSON.parse(Buffer.from(admin.split(".")[1], "base64url"));
-  check("admin account carries the shop-only admin claim", claims.tlShopAdmin === true && claims.email === "admin@999.threadloop.local");
+  check("admin identity carries the shop-only admin claim", claims.tlShopAdmin === true && claims.user_id === "tlshop-admin");
+  // The admin must not depend on a Firebase Authentication record: delete it, then sign in again.
+  await auth.deleteUser("tlshop-admin").catch(() => {});
+  const again = await api(null, "/api/auth/admin", undefined, "POST");
+  check("admin still signs in after its Firebase account is deleted", again.status === 200 && JSON.parse(Buffer.from((await idTokenFrom(again.j.token)).split(".")[1], "base64url")).tlShopAdmin === true, again.j.error);
+  if (/localhost|127.0.0.1/.test(BASE)) {
+    const pw = process.env.ADMIN_DEFAULT_PASSWORD || "123456";
+    check("wrong admin password is refused (401)", (await api(null, "/api/auth/admin/login", { id: "admin@999", password: "nope-" + startedAt })).status === 401);
+    check("wrong admin ID is refused (401)", (await api(null, "/api/auth/admin/login", { id: "someone@999", password: pw })).status === 401);
+    const byPw = await api(null, "/api/auth/admin/login", { id: "ADMIN@999", password: pw });
+    check("admin ID + password signs in (server-checked)", byPw.status === 200 && !!byPw.j.token, byPw.j.error);
+    const before = (await db.doc("tlshop_settings/admin").get()).data() || {};
+    const tmp = "tmp-" + startedAt;
+    check("admin changes the password", (await api(admin, "/api/auth/admin/password", { current: pw, next: tmp })).status === 200);
+    check("old password stops working", (await api(null, "/api/auth/admin/login", { id: "admin@999", password: pw })).status === 401);
+    check("new password works", (await api(null, "/api/auth/admin/login", { id: "admin@999", password: tmp })).status === 200);
+    check("a wrong current password can't change it", (await api(admin, "/api/auth/admin/password", { current: "nope", next: "whatever-123" })).status === 400);
+    // put the original password state back exactly
+    const { FieldValue } = await import("firebase-admin/firestore");
+    await db.doc("tlshop_settings/admin").set({ passwordHash: before.passwordHash ?? FieldValue.delete(), passwordChanged: before.passwordChanged ?? FieldValue.delete(), changedAt: before.changedAt ?? FieldValue.delete() }, { merge: true });
+    check("original password restored", (await api(null, "/api/auth/admin/login", { id: "admin@999", password: pw })).status === 200);
+  }
   const shopper = await customer("shopper");
   const other = await customer("other");
 
@@ -100,7 +121,7 @@ async function main() {
   check("one-click customer login issues a token", dt.status === 200 && !!dt.j.token, dt.j.error);
   if (dt.j.token) {
     const c = JSON.parse(Buffer.from((await idTokenFrom(dt.j.token)).split(".")[1], "base64url"));
-    check("demo customer is cust@gmail.com and not an admin", c.email === "cust@gmail.com" && !c.tlShopAdmin);
+    check("demo customer is the fixed demo identity and not an admin", c.user_id === "tlshop-demo-customer" && !c.tlShopAdmin);
     const mine = (await api(await idTokenFrom((await api(null, "/api/auth/customer", undefined, "POST")).j.token), "/api/customers/me")).j.profile;
     const e = process.env;
     check(
@@ -200,20 +221,23 @@ async function main() {
   check("add wholesale-only product", wholeOnly.status === 200, wholeOnly.j.error);
 
   console.log("what customers can see");
-  const pub = await rest(null, "GET", `/tlshop_products/${both.j.id}`);
-  check("anyone can read a live product", pub.status === 200);
+  const pub = await api(null, `/api/products/${both.j.id}`);
+  check("anyone can read a live product", pub.status === 200, pub.j.error);
   check("batch ID is NOT in the public product", !JSON.stringify(pub.j).includes("E2E-BATCH"));
-  check("fabric type is saved on the product", pub.j.fields?.fabricType?.stringValue === "Single jersey", JSON.stringify(pub.j.fields?.fabricType));
-  const wo = await rest(null, "GET", `/tlshop_products/${wholeOnly.j.id}`);
-  check("wholesale-only product has no retail price", wo.j.fields?.retailPricePaise?.nullValue !== undefined);
-  check("anonymous can't read batch IDs", (await rest(null, "GET", `/tlshop_productPrivate/${both.j.id}`)).status === 403);
-  check("customer can't read batch IDs", (await rest(shopper.token, "GET", `/tlshop_productPrivate/${both.j.id}`)).status === 403);
-  const priv = await rest(admin, "GET", `/tlshop_productPrivate/${both.j.id}`);
-  check("admin reads the batch ID", priv.j.fields?.batchId?.stringValue === "E2E-BATCH-001", JSON.stringify(priv.j.error));
-  check("draft products are hidden", (await rest(null, "GET", `/tlshop_products/${draft.j.id}`)).status === 403);
-  const q = await rest(null, "POST", ":runQuery", { structuredQuery: { from: [{ collectionId: "tlshop_products" }], where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "live" } } } } });
-  const titles = (Array.isArray(q.j) ? q.j : []).map((r) => r.document?.fields?.title?.stringValue).filter(Boolean);
-  check("shop listing shows live products only", q.status === 200 && titles.includes(base.title) && !titles.includes("E2E Draft item"), JSON.stringify(q.j).slice(0, 200));
+  check("fabric type is saved on the product", pub.j.product?.fabricType === "Single jersey", JSON.stringify(pub.j.product?.fabricType));
+  const wo = await api(null, `/api/products/${wholeOnly.j.id}`);
+  check("wholesale-only product has no retail price", wo.j.product?.retailPricePaise === null);
+  check("customer can't list batch IDs (403)", (await api(shopper.token, "/api/products?all=1")).status === 403);
+  check("signed-out can't list batch IDs (401)", (await api(null, "/api/products?all=1")).status === 401);
+  check("customer's product view has no batch ID", !JSON.stringify((await api(shopper.token, `/api/products/${both.j.id}`)).j).includes("E2E-BATCH"));
+  check("browsers can't read batch IDs from the database", (await rest(null, "GET", `/tlshop_productPrivate/${both.j.id}`)).status === 403 && (await rest(shopper.token, "GET", `/tlshop_productPrivate/${both.j.id}`)).status === 403);
+  const adminList = await api(admin, "/api/products?all=1");
+  check("admin reads the batch ID", adminList.j.products?.find((x) => x.id === both.j.id)?.batchId === "E2E-BATCH-001", adminList.j.error);
+  check("admin sees drafts in the admin list", !!adminList.j.products?.some((x) => x.id === draft.j.id && x.status === "draft"));
+  check("draft products are hidden from the shop", (await api(null, `/api/products/${draft.j.id}`)).status === 404);
+  const listing = await api(null, "/api/products");
+  const titles = (listing.j.products || []).map((x) => x.title);
+  check("shop listing shows live products only", listing.status === 200 && titles.includes(base.title) && !titles.includes("E2E Draft item") && !JSON.stringify(listing.j).includes("E2E-BATCH"), listing.j.error);
 
   console.log("editing");
   check("admin edits stock only", (await api(admin, `/api/products/${both.j.id}`, { stock: 50 }, "PATCH")).status === 200);
@@ -272,26 +296,41 @@ async function main() {
 
   console.log("payment and receipt");
   const config = await api(null, "/api/payments/config");
-  check("Razorpay not connected: test placeholder is on", config.j.keyId === null && config.j.placeholder === true, JSON.stringify(config.j));
+  // With Razorpay test keys in the server's settings the real checkout is used; payment is then
+  // stood in for here by marking the order paid the way the payment confirmation does.
+  const realKeys = !!config.j.keyId;
+  const emulatePaid = async (id) => {
+    const ref = db.doc(`tlshop_orders/${id}`);
+    const o = (await ref.get()).data();
+    const receiptNumber = `TLR-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${id.slice(0, 5).toUpperCase()}`;
+    await ref.update({ status: "confirmed", receiptNumber, "payment.status": "paid", "payment.paymentId": "test_pay_e2e", "payment.mode": "test", "payment.paidAt": Date.now(), updatedAt: Date.now() });
+    await db.doc(`tlshop_carts/${o.buyerId}`).set({ items: [], updatedAt: Date.now() });
+    return { j: { status: "paid", receiptNumber } };
+  };
+  const payTest = (token, id) => (realKeys ? emulatePaid(id) : api(token, "/api/payments/verify", { orderId: id, simulate: "success" }));
+  if (realKeys) check("Razorpay test keys: a Razorpay order is created for checkout", /^order_/.test((await orderDoc(r10.j.id)).payment.providerOrderId || ""), JSON.stringify((await orderDoc(r10.j.id)).payment));
+  else check("Razorpay not connected: test placeholder is on", config.j.keyId === null && config.j.placeholder === true, JSON.stringify(config.j));
   const receipt = (token, id) => fetch(`${BASE}/api/orders/${id}/receipt`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
   check("no receipt before payment", (await receipt(shopper.token, r10.j.id)).status === 409);
-  const cartPath = `/tlshop_carts/${shopper.uid}`;
-  const line = { mapValue: { fields: { productId: { stringValue: both.j.id }, qty: { integerValue: "10" } } } };
-  check("shopper has a cart before paying", (await rest(shopper.token, "PATCH", cartPath, { fields: { items: { arrayValue: { values: [line] } }, updatedAt: { integerValue: "1" } } })).status === 200);
+  check("shopper has a cart before paying", (await api(shopper.token, "/api/cart", { items: [{ productId: both.j.id, qty: 10 }] }, "PUT")).status === 200);
   check("someone else can't pay my order", (await api(other.token, "/api/payments/verify", { orderId: r10.j.id, simulate: "success" })).status === 404);
-  const failed = await api(shopper.token, "/api/payments/verify", { orderId: r10.j.id, simulate: "failure" });
-  const afterFail = await orderDoc(r10.j.id);
-  check("a failed payment leaves the order unconfirmed", failed.j.status === "failed" && afterFail.status === "pending" && afterFail.payment.status === "failed", JSON.stringify(failed.j));
+  if (!realKeys) {
+    const failed = await api(shopper.token, "/api/payments/verify", { orderId: r10.j.id, simulate: "failure" });
+    const afterFail = await orderDoc(r10.j.id);
+    check("a failed payment leaves the order unconfirmed", failed.j.status === "failed" && afterFail.status === "pending" && afterFail.payment.status === "failed", JSON.stringify(failed.j));
+  } else check("test payments are off while real Razorpay keys are set", (await api(shopper.token, "/api/payments/verify", { orderId: r10.j.id, simulate: "success" })).status === 403);
   const forged = await api(shopper.token, "/api/payments/verify", { orderId: r10.j.id, razorpay_order_id: "order_x", razorpay_payment_id: "pay_x", razorpay_signature: "0".repeat(64) });
   check("a forged payment signature is rejected", forged.status === 400 && (await orderDoc(r10.j.id)).payment.status !== "paid", String(forged.status));
-  const paid = await api(shopper.token, "/api/payments/verify", { orderId: r10.j.id, simulate: "success" });
+  const paid = await payTest(shopper.token, r10.j.id);
   check("successful test payment returns a receipt number", paid.j.status === "paid" && /^TLR-\d{6}-/.test(paid.j.receiptNumber || ""), JSON.stringify(paid.j));
   const confirmed = await orderDoc(r10.j.id);
   check("order is confirmed and marked paid (test)", confirmed.status === "confirmed" && confirmed.payment.status === "paid" && confirmed.payment.mode === "test" && /^test_pay_/.test(confirmed.payment.paymentId));
   check("paying twice gives the same receipt", (await api(shopper.token, "/api/payments/verify", { orderId: r10.j.id, simulate: "success" })).j.receiptNumber === paid.j.receiptNumber);
-  const emptied = await rest(shopper.token, "GET", cartPath);
-  check("cart is emptied after payment", !emptied.j.fields?.items?.arrayValue?.values?.length, JSON.stringify(emptied.j.fields));
-  check("admin sees it as a new order", (await rest(admin, "GET", `/tlshop_orders/${r10.j.id}`)).j.fields?.status?.stringValue === "confirmed");
+  const emptied = await api(shopper.token, "/api/cart");
+  check("cart is emptied after payment", emptied.status === 200 && !emptied.j.items?.length, JSON.stringify(emptied.j));
+  const allOrders = await api(admin, "/api/orders?all=1");
+  check("admin sees it as a new order", allOrders.j.orders?.find((o) => o.id === r10.j.id)?.status === "confirmed", allOrders.j.error);
+  check("customers can't list all orders (403)", (await api(shopper.token, "/api/orders?all=1")).status === 403);
   const pdf = await receipt(shopper.token, r10.j.id);
   const bytes = Buffer.from(await pdf.arrayBuffer());
   check("buyer downloads a PDF receipt", pdf.status === 200 && pdf.headers.get("content-type") === "application/pdf" && bytes.subarray(0, 5).toString() === "%PDF-", `${pdf.status} ${bytes.subarray(0, 200)}`);
@@ -317,12 +356,15 @@ async function main() {
   check("buyer can't cancel a paid order", (await api(shopper.token, `/api/orders/${r10.j.id}/cancel`, undefined, "POST")).status === 409);
 
   console.log("order privacy and handling");
-  check("customer reads own order", (await rest(shopper.token, "GET", `/tlshop_orders/${r10.j.id}`)).status === 200);
-  check("another customer can't read it", (await rest(other.token, "GET", `/tlshop_orders/${r10.j.id}`)).status === 403);
+  check("customer reads own order", (await api(shopper.token, `/api/orders/${r10.j.id}`)).j.order?.id === r10.j.id);
+  check("customer's order list has it", !!(await api(shopper.token, "/api/orders")).j.orders?.some((o) => o.id === r10.j.id));
+  check("another customer can't read it", (await api(other.token, `/api/orders/${r10.j.id}`)).status === 404);
+  check("another customer's list doesn't show it", !(await api(other.token, "/api/orders")).j.orders?.some((o) => o.id === r10.j.id));
+  check("browsers can't read orders from the database", (await rest(other.token, "GET", `/tlshop_orders/${r10.j.id}`)).status === 403);
   check("customer can't change order status", (await api(shopper.token, `/api/orders/${r10.j.id}/status`, { status: "shipped" })).status === 403);
   const second = await order(other.token, [{ productId: both.j.id, qty: 2 }]);
   check("admin can't ship an unpaid order", (await api(admin, `/api/orders/${second.j.id}/status`, { status: "shipped" })).status === 409);
-  await api(other.token, "/api/payments/verify", { orderId: second.j.id, simulate: "success" });
+  await payTest(other.token, second.j.id);
   check("admin cancels a paid order: stock returns, refund flagged", (await api(admin, `/api/orders/${second.j.id}/status`, { status: "cancelled" })).status === 200 && (await orderDoc(second.j.id)).payment.refundDue === true && (await stock(both.j.id)) === 40, String(await stock(both.j.id)));
   check("admin ships with tracking", (await api(admin, `/api/orders/${r10.j.id}/status`, { status: "shipped", tracking: "E2E123" })).status === 200);
   check("shipped order can't be cancelled", (await api(admin, `/api/orders/${r10.j.id}/status`, { status: "cancelled" })).status === 409);
@@ -340,12 +382,14 @@ async function main() {
   check("a deleted product can't be ordered", (await order(other.token, [{ productId: doomed.j.id, qty: 1 }])).status === 409);
 
   console.log("carts, hiding, admin-only endpoints");
-  const cart = { fields: { items: { arrayValue: {} }, updatedAt: { integerValue: "1" } } };
-  check("customer saves own cart", (await rest(shopper.token, "PATCH", `/tlshop_carts/${shopper.uid}`, cart)).status === 200);
-  check("customer can't touch another cart", (await rest(shopper.token, "PATCH", `/tlshop_carts/${other.uid}`, cart)).status === 403);
-  check("customer can't mark the password changed", (await api(shopper.token, "/api/auth/password-changed", undefined, "POST")).status === 403);
+  const savedCart = await api(shopper.token, "/api/cart", { items: [{ productId: both.j.id, qty: 3 }] }, "PUT");
+  check("customer saves own cart", savedCart.status === 200 && (await api(shopper.token, "/api/cart")).j.items?.[0]?.qty === 3);
+  check("carts are private to each customer", !(await api(other.token, "/api/cart")).j.items?.some((i) => i.qty === 3 && i.productId === both.j.id));
+  check("a cart quantity of 0 is refused", (await api(shopper.token, "/api/cart", { items: [{ productId: both.j.id, qty: 0 }] }, "PUT")).status === 400);
+  check("signed-out can't read a cart (401)", (await api(null, "/api/cart")).status === 401);
+  check("customer can't change the admin password", (await api(shopper.token, "/api/auth/admin/password", { current: "x", next: "yyyyyyyy" })).status === 403);
   check("admin hides a product", (await api(admin, `/api/products/${retailOnly.j.id}`, { status: "draft" }, "PATCH")).status === 200);
-  check("hidden product leaves the shop", (await rest(null, "GET", `/tlshop_products/${retailOnly.j.id}`)).status === 403);
+  check("hidden product leaves the shop", (await api(null, `/api/products/${retailOnly.j.id}`)).status === 404 && !(await api(null, "/api/products")).j.products?.some((x) => x.id === retailOnly.j.id));
 
   console.log("pages");
   for (const [p, want] of [["/", 200], ["/shop?price=wholesale&material=cotton", 200], [`/products/${both.j.id}`, 200], ["/cart", 200], ["/checkout", 200], ["/orders", 200], ["/login", 200], ["/register", 200], ["/account", 200], ["/settings", 200], ["/admin-login", 200], ["/admin/products", 200], ["/admin/categories", 200], ["/admin/fabrics", 200], ["/admin/transactions", 200], ["/admin/settings", 200], [`/orders/${paidOrderId}`, 200], [`/checkout/payment/${paidOrderId}`, 200], ["/recycler/dashboard", 307], ["/does-not-exist", 404]]) {

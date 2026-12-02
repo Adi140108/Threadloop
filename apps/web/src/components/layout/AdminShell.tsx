@@ -1,14 +1,12 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
-import { collection, query, where } from "firebase/firestore";
-import { COL } from "@threadloop/shared";
-import { db } from "@/lib/firebase/client";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useToast } from "@/contexts/ToastContext";
 import { Logo } from "@/components/brand/Logo";
 import { useAuth } from "@/contexts/AuthContext";
-import { useLiveDoc, useLiveQuery } from "@/hooks/useLive";
+import { useOrders } from "@/hooks/useShopData";
+import { useServer } from "@/hooks/useServer";
 import { Icon } from "./icons";
 
 const NAV = [
@@ -24,8 +22,9 @@ const NAV = [
 
 /** Live count of paid orders waiting to ship; announces each new one while the admin is working. */
 function useNewOrders(enabled: boolean) {
-  const q = useMemo(() => (enabled ? query(collection(db, COL.orders), where("status", "==", "confirmed")) : null), [enabled]);
-  const { data } = useLiveQuery<{ number: string }>(q, [enabled]);
+  const { data: all } = useOrders(enabled ? "all" : null);
+  const data = all ? all.filter((o) => o.status === "confirmed") : null;
+  const key = data ? data.map((o) => o.id).join(",") : null;
   const seen = useRef<Set<string> | null>(null);
   const toast = useToast();
   const router = useRouter();
@@ -37,7 +36,8 @@ function useNewOrders(enabled: boolean) {
       if (fresh) toast(`New order ${fresh.number} placed and paid`, { action: { label: "View", onClick: () => router.push("/admin/transactions") } });
     }
     seen.current = ids;
-  }, [data, toast, router]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, toast, router]);
   return data?.length || 0;
 }
 
@@ -46,7 +46,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const { user, isAdmin, loading, signOut } = useAuth();
   const router = useRouter();
   const path = usePathname();
-  const { data: settings } = useLiveDoc<{ passwordChanged?: boolean }>(isAdmin ? `${COL.settings}/admin` : null);
+  const { data: settings, loading: settingsLoading } = useServer<{ passwordChanged: boolean }>(isAdmin ? "/api/admin/settings" : null, 60000);
   const newOrders = useNewOrders(isAdmin);
 
   useEffect(() => {
@@ -130,7 +130,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       </div>
 
       <main className="min-w-0 pb-24 lg:pb-10">
-        {settings && settings.passwordChanged === false && !path.startsWith("/admin/settings") && (
+        {isAdmin && !settingsLoading && !settings?.passwordChanged && !path.startsWith("/admin/settings") && (
           <div className="banner banner-attention mx-4 mt-4 flex-wrap items-center justify-between lg:mx-8">
             <span>You're still using the default admin password. Change it before the shop goes live.</span>
             <Link href="/admin/settings" className="font-semibold">

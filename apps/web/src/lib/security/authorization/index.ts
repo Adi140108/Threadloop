@@ -20,14 +20,14 @@ export interface Caller {
   name?: string;
 }
 
-/** Verifies the Firebase ID token. Admin calls also check that the session wasn't revoked. */
+/** Verifies the Firebase ID token (signed by Google; works even if the account record was deleted since). */
 export async function requireUser(req: Request, opts: { admin?: boolean } = {}): Promise<Caller> {
   const h = req.headers.get("authorization") || "";
   const token = h.startsWith("Bearer ") ? h.slice(7) : "";
   if (!token) throw new HttpError(401, "Please sign in.");
   let decoded;
   try {
-    decoded = await adminAuth().verifyIdToken(token, !!opts.admin);
+    decoded = await adminAuth().verifyIdToken(token);
   } catch (e) {
     if (e instanceof AdminNotConfigured) throw e;
     throw new HttpError(401, "Your session has expired. Please sign in again.");
@@ -35,6 +35,11 @@ export async function requireUser(req: Request, opts: { admin?: boolean } = {}):
   const isAdmin = decoded[ADMIN_CLAIM] === true;
   if (opts.admin && !isAdmin) throw new HttpError(403, "Only the admin can do this.");
   return { uid: decoded.uid, isAdmin, email: decoded.email, name: decoded.name };
+}
+
+/** The caller if a sign-in token was sent, otherwise null (for pages anyone can open). */
+export async function optionalUser(req: Request): Promise<Caller | null> {
+  return (req.headers.get("authorization") || "").startsWith("Bearer ") ? requireUser(req) : null;
 }
 
 export async function body<T>(req: Request, schema: ZodType<T>): Promise<T> {

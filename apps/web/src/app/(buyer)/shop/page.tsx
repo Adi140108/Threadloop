@@ -1,9 +1,7 @@
 "use client";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
-import { collection, query, where } from "firebase/firestore";
+import { Suspense, useState } from "react";
 import {
-  COL,
   hasRetail,
   hasWholesale,
   inStock,
@@ -15,8 +13,7 @@ import {
   type PriceFilter,
   type ProductDoc,
 } from "@threadloop/shared";
-import { db } from "@/lib/firebase/client";
-import { useLiveQuery } from "@/hooks/useLive";
+import { useLiveProducts } from "@/hooks/useShopData";
 import { useCategories } from "@/hooks/useCategories";
 import { ProductCard } from "@/components/marketplace/ProductCard";
 import { PriceSlider } from "@/components/marketplace/PriceSlider";
@@ -194,8 +191,7 @@ function Shop() {
   const f = useFilters();
   const { categories } = useCategories();
   const [open, setOpen] = useState(false);
-  const live = useMemo(() => query(collection(db, COL.products), where("status", "==", "live")), []);
-  const { data, error } = useLiveQuery<ProductDoc>(live);
+  const { data, error } = useLiveProducts();
 
   const range = priceRange(data || [], f);
   const list = (data || [])

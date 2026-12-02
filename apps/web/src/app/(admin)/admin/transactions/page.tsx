@@ -1,9 +1,8 @@
 "use client";
-import { useMemo, useState } from "react";
-import { collection, query } from "firebase/firestore";
-import { addressLines, COL, DELIVERY_NOTE, type OrderDoc, type OrderStatus } from "@threadloop/shared";
-import { db } from "@/lib/firebase/client";
-import { useLiveQuery } from "@/hooks/useLive";
+import { useState } from "react";
+import { addressLines, DELIVERY_NOTE, type OrderStatus } from "@threadloop/shared";
+import { useOrders } from "@/hooks/useShopData";
+import { refreshServer } from "@/hooks/useServer";
 import { useBatchIds } from "@/hooks/useBatchIds";
 import { useToast } from "@/contexts/ToastContext";
 import { useConfirm } from "@/contexts/ConfirmContext";
@@ -22,7 +21,7 @@ const TABS: { id: OrderStatus | "all"; label: string }[] = [
 ];
 
 export default function Orders() {
-  const { data, error } = useLiveQuery<OrderDoc>(useMemo(() => query(collection(db, COL.orders)), []));
+  const { data, error } = useOrders("all");
   const batches = useBatchIds();
   const [tab, setTab] = useState<OrderStatus | "all">("confirmed");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -37,6 +36,7 @@ export default function Orders() {
     setBusy(key);
     try {
       await fn();
+      await refreshServer();
       if (msg) toast(msg);
     } catch (e) {
       toast((e as Error).message, { tone: "error" });

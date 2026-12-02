@@ -1,16 +1,13 @@
 "use client";
 import Link from "next/link";
-import { useMemo } from "react";
-import { collection, query } from "firebase/firestore";
-import { COL, inStock, type OrderDoc, type ProductDoc } from "@threadloop/shared";
-import { db } from "@/lib/firebase/client";
-import { useLiveQuery } from "@/hooks/useLive";
+import { inStock } from "@threadloop/shared";
+import { useAllProducts, useOrders } from "@/hooks/useShopData";
 import { ago, n, rupees } from "@/lib/utils/format";
 import { EmptyState, PageHeader, SkeletonRows, Stat, StatusChip } from "@/components/ui";
 
 export default function Dashboard() {
-  const { data: orders, error } = useLiveQuery<OrderDoc>(useMemo(() => query(collection(db, COL.orders)), []));
-  const { data: products } = useLiveQuery<ProductDoc>(useMemo(() => query(collection(db, COL.products)), []));
+  const { data: orders, error } = useOrders("all");
+  const { data: products } = useAllProducts();
 
   const paid = (orders || []).filter((o) => o.status !== "cancelled" && o.payment.status === "paid");
   const revenue = paid.reduce((a, o) => a + o.totalPaise, 0);

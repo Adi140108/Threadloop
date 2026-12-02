@@ -1,16 +1,13 @@
 "use client";
-import { useMemo } from "react";
-import { collection, query } from "firebase/firestore";
-import { COL, FabricSchema, type ProductDoc } from "@threadloop/shared";
-import { db } from "@/lib/firebase/client";
-import { useLiveQuery } from "@/hooks/useLive";
+import { FabricSchema } from "@threadloop/shared";
+import { useAllProducts } from "@/hooks/useShopData";
 import { refreshFabrics, useFabrics } from "@/hooks/useFabrics";
 import { ManagedList } from "@/components/admin/ManagedList";
 
 /** Add, rename and delete the fabric types offered when adding a product. */
 export default function Fabrics() {
   const fabrics = useFabrics();
-  const { data: products } = useLiveQuery<ProductDoc>(useMemo(() => query(collection(db, COL.products)), []));
+  const { data: products } = useAllProducts();
   return (
     <ManagedList
       title="Fabric types"

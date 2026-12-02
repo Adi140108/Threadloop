@@ -1,8 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { COL, type ProductDoc, type ProductPrivateDoc } from "@threadloop/shared";
-import { useLiveDoc } from "@/hooks/useLive";
+import { useProduct, type AdminProduct } from "@/hooks/useShopData";
 import { PageHeader, StatusChip } from "@/components/ui";
 import { ProductForm } from "@/components/marketplace/ProductForm";
 import { DeleteProductButton } from "@/components/marketplace/DeleteProductButton";
@@ -10,10 +9,10 @@ import { DeleteProductButton } from "@/components/marketplace/DeleteProductButto
 export default function EditProduct() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { data: product, loading } = useLiveDoc<ProductDoc>(`${COL.products}/${id}`);
-  const { data: priv, loading: loadingPriv } = useLiveDoc<ProductPrivateDoc>(`${COL.productPrivate}/${id}`);
+  const { data: product, loading } = useProduct<AdminProduct>(id);
+  const priv = product ? { batchId: product.batchId } : null;
 
-  if (loading || loadingPriv) return <div className="skeleton h-96" />;
+  if (loading) return <div className="skeleton h-96" />;
   if (!product)
     return (
       <p>

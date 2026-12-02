@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useConfirm } from "@/contexts/ConfirmContext";
 import { useToast } from "@/contexts/ToastContext";
 import { api } from "@/lib/utils/api";
+import { refreshServer } from "@/hooks/useServer";
 import { Spinner } from "@/components/ui";
 
 /** Removes a listing for good, after a confirmation. "Hide" is the reversible choice. */
@@ -20,6 +21,7 @@ export function DeleteProductButton({ id, title, className, onDeleted }: { id: s
     setBusy(true);
     try {
       await api(`/api/products/${id}`, { method: "DELETE" });
+      await refreshServer();
       toast(`Deleted "${title}"`);
       onDeleted?.();
     } catch (e) {

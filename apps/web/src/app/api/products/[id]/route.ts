@@ -2,12 +2,27 @@ import { z } from "zod";
 import { COL, type ProductDoc } from "@threadloop/shared";
 import { adminDb } from "@/lib/firebase/admin";
 import { audit } from "@/lib/security/audit";
-import { body, HttpError, requireUser, route } from "@/lib/security/authorization";
+import { body, HttpError, optionalUser, requireUser, route } from "@/lib/security/authorization";
 import { toDocs } from "@/lib/services/marketplace/products";
 import { categories } from "@/lib/services/marketplace/categories";
 import { fabrics } from "@/lib/services/marketplace/fabrics";
 
 type Ctx = { params: Promise<{ id: string }> };
+
+export const dynamic = "force-dynamic";
+
+/** One product: anyone can see it while it's live; the admin sees any product plus its batch ID. */
+export const GET = route<Ctx>(async (req, ctx) => {
+  const { id } = await ctx.params;
+  const me = await optionalUser(req).catch(() => null);
+  const db = adminDb();
+  const snap = await db.collection(COL.products).doc(id).get();
+  const p = snap.data() as ProductDoc | undefined;
+  if (!p || (p.status !== "live" && !me?.isAdmin)) throw new HttpError(404, "This product isn't available.");
+  if (!me?.isAdmin) return { product: { id, ...p } };
+  const priv = await db.collection(COL.productPrivate).doc(id).get();
+  return { product: { id, ...p, batchId: (priv.get("batchId") as string) || "" } };
+});
 
 /** Admin edits a listing (full form or just status / stock). The merged result must still be valid. */
 export const PATCH = route<Ctx>(async (req, ctx) => {

@@ -1,11 +1,10 @@
 "use client";
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { collection, query } from "firebase/firestore";
-import { COL, MATERIAL_BY_ID, type ProductDoc, type ProductStatus } from "@threadloop/shared";
-import { db } from "@/lib/firebase/client";
-import { useLiveQuery, type WithId } from "@/hooks/useLive";
-import { useBatchIds } from "@/hooks/useBatchIds";
+import { useState } from "react";
+import { MATERIAL_BY_ID, type ProductDoc, type ProductStatus } from "@threadloop/shared";
+import type { WithId } from "@/hooks/useLive";
+import { useAllProducts } from "@/hooks/useShopData";
+import { refreshServer } from "@/hooks/useServer";
 import { useCategories } from "@/hooks/useCategories";
 import { useToast } from "@/contexts/ToastContext";
 import { api } from "@/lib/utils/api";
@@ -22,8 +21,8 @@ const TABS = [
 
 /** Product table — includes the batch ID, which customers never see. */
 export default function AdminProducts() {
-  const { data, error } = useLiveQuery<ProductDoc>(useMemo(() => query(collection(db, COL.products)), []));
-  const batches = useBatchIds();
+  const { data, error } = useAllProducts();
+  const batches = Object.fromEntries((data || []).map((p) => [p.id, p.batchId])) as Record<string, string>;
   const { name: categoryName } = useCategories();
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("all");
   const [q, setQ] = useState("");
@@ -42,6 +41,7 @@ export default function AdminProducts() {
   async function setStatus(p: WithId<ProductDoc>, status: ProductStatus, msg: string) {
     try {
       await api(`/api/products/${p.id}`, { method: "PATCH", body: { status } });
+      await refreshServer();
       toast(msg);
     } catch (e) {
       toast((e as Error).message, { tone: "error" });

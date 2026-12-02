@@ -2,9 +2,9 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { COL, DELIVERY_NOTE, type OrderDoc } from "@threadloop/shared";
+import { DELIVERY_NOTE } from "@threadloop/shared";
 import { useAuth } from "@/contexts/AuthContext";
-import { useLiveDoc } from "@/hooks/useLive";
+import { useOrder } from "@/hooks/useShopData";
 import { api } from "@/lib/utils/api";
 import { qtyLabel, rupees } from "@/lib/utils/format";
 import { Spinner } from "@/components/ui";
@@ -33,7 +33,7 @@ export default function PaymentPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
-  const { data: order, loading } = useLiveDoc<OrderDoc>(user ? `${COL.orders}/${id}` : null);
+  const { data: order, loading } = useOrder(user ? id : null);
   const [config, setConfig] = useState<Config | null>(null);
   const [busy, setBusy] = useState<"" | "pay" | "fail">("");
   const [err, setErr] = useState("");

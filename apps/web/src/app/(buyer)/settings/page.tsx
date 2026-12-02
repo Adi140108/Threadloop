@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from "firebase/auth";
+import { SHOP_DEMO_CUSTOMER_UID } from "@threadloop/shared";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/contexts/ToastContext";
 import { AccountShell } from "@/components/account/AccountShell";
@@ -12,7 +13,7 @@ import { authError } from "@/lib/utils/authError";
 const EMPTY = { current: "", next: "", again: "" };
 
 function Settings() {
-  const { user, signOut } = useAuth();
+  const { user, profile, signOut } = useAuth();
   const router = useRouter();
   const toast = useToast();
   const [f, setF] = useState(EMPTY);
@@ -30,7 +31,7 @@ function Settings() {
   if (!user) return null;
   const methods = user.providerData.map((p) => p.providerId);
   const hasPassword = methods.includes("password");
-  const isDemo = !!demoEmail && user.email === demoEmail;
+  const isDemo = !!demoEmail && (user.uid === SHOP_DEMO_CUSTOMER_UID || user.email === demoEmail);
 
   async function change(e: React.FormEvent) {
     e.preventDefault();
@@ -62,7 +63,7 @@ function Settings() {
       <section className="card grid gap-1 p-4 sm:p-5">
         <h2 className="font-semibold">Sign-in</h2>
         <p className="break-words text-sm text-muted">
-          {user.email} · {[methods.includes("google.com") && "Google", hasPassword && "Email and password"].filter(Boolean).join(" + ") || "Quick login"}
+          {user.email || profile?.email || "Demo account"} · {[methods.includes("google.com") && "Google", hasPassword && "Email and password"].filter(Boolean).join(" + ") || "Quick login"}
         </p>
       </section>
 

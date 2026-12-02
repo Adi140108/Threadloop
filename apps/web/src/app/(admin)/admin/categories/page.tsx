@@ -1,16 +1,13 @@
 "use client";
-import { useMemo } from "react";
-import { collection, query } from "firebase/firestore";
-import { CategorySchema, COL, type ProductDoc } from "@threadloop/shared";
-import { db } from "@/lib/firebase/client";
-import { useLiveQuery } from "@/hooks/useLive";
+import { CategorySchema } from "@threadloop/shared";
+import { useAllProducts } from "@/hooks/useShopData";
 import { refreshCategories, useCategories } from "@/hooks/useCategories";
 import { ManagedList } from "@/components/admin/ManagedList";
 
 /** Add, rename and delete categories. The shop filters and product form follow immediately. */
 export default function Categories() {
   const { categories } = useCategories();
-  const { data: products } = useLiveQuery<ProductDoc>(useMemo(() => query(collection(db, COL.products)), []));
+  const { data: products } = useAllProducts();
   return (
     <ManagedList
       title="Categories"

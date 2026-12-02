@@ -120,3 +120,9 @@ export const COL = {
 } as const;
 /** Custom claim that marks the shop admin. Deliberately not "role", which other apps may use. */
 export const ADMIN_CLAIM = "tlShopAdmin";
+/**
+ * Fixed sign-in identities the shop's server issues itself. They don't depend on any account or password
+ * stored in Firebase Authentication: if one is deleted there, the next sign-in recreates it.
+ */
+export const SHOP_ADMIN_UID = "tlshop-admin";
+export const SHOP_DEMO_CUSTOMER_UID = "tlshop-demo-customer";

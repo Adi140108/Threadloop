@@ -4,7 +4,6 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   clampQty,
-  COL,
   DELIVERY_NOTE,
   hasRetail,
   hasWholesale,
@@ -13,9 +12,8 @@ import {
   minOrderQty,
   tierFor,
   unitPriceFor,
-  type ProductDoc,
 } from "@threadloop/shared";
-import { useLiveDoc } from "@/hooks/useLive";
+import { useProduct } from "@/hooks/useShopData";
 import { useCategories } from "@/hooks/useCategories";
 import { cld } from "@/lib/integrations/cloudinary";
 import { perUnit, qtyLabel, rupees } from "@/lib/utils/format";
@@ -28,7 +26,7 @@ import { MaterialChip } from "@/components/ui";
 export default function ProductPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { data: p, loading } = useLiveDoc<ProductDoc>(`${COL.products}/${id}`);
+  const { data: p, loading } = useProduct(id);
   const { name: categoryName } = useCategories();
   const [img, setImg] = useState(0);
   const [pending, setPending] = useState<number | null>(null);
