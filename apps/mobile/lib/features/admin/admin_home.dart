@@ -497,11 +497,6 @@ class _AdminVerifyAndRatesTab extends StatelessWidget {
     return AnimatedBuilder(
       animation: store,
       builder: (context, _) {
-        final verified = store.recyclerVerificationStatus == 'Approved';
-        final productsText = store.recyclerProductsMade
-            .map((p) => '${p.name} (₹${p.priceInr})')
-            .join(', ');
-
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -549,82 +544,106 @@ class _AdminVerifyAndRatesTab extends StatelessWidget {
             const Text('Recycler License & Verification',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
-            InkWell(
-              borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
-              onTap: () => _openRecyclerLicenseSheet(context),
-              child: Container(
+            if (store.recyclers.isEmpty)
+              Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: ThreadLoopColors.white,
                   borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
-                  border: Border.all(color: ThreadLoopColors.lineStrong),
+                  border: Border.all(color: ThreadLoopColors.line),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(store.recyclerFactoryName,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700)),
-                        ),
-                        StatusChip(
-                          label: store.recyclerVerificationStatus,
-                          tone: verified
-                              ? StatusTone.ok
-                              : store.recyclerVerificationStatus == 'Rejected'
-                                  ? StatusTone.problem
-                                  : StatusTone.attention,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'License No: ${store.recyclerLicenseNo}',
-                      style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 12,
-                          color: ThreadLoopColors.ink),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'PDF: ${store.recyclerLicensePdfName} (${store.recyclerLicenseB2Key})',
-                      style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 11,
-                          color: ThreadLoopColors.muted),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Products: $productsText',
-                      style: const TextStyle(
-                          color: ThreadLoopColors.muted, fontSize: 12),
-                    ),
-                    const SizedBox(height: 10),
-                    const Row(
-                      children: [
-                        Icon(Icons.picture_as_pdf_outlined,
-                            size: 16, color: ThreadLoopColors.green700),
-                        SizedBox(width: 6),
-                        Text(
-                          'Tap to view PDF & Approve / Reject',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: ThreadLoopColors.green700,
+                child: const Text(
+                  'No recyclers registered yet.',
+                  style: TextStyle(color: ThreadLoopColors.muted, fontSize: 13),
+                ),
+              )
+            else
+              ...store.recyclers.map((r) {
+                final isApproved = r.verificationStatus == 'Approved';
+                final isRejected = r.verificationStatus == 'Rejected';
+                final rProducts = r.products.isEmpty
+                    ? 'Not listed'
+                    : r.products.join(', ');
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+                    onTap: () => _openRecyclerLicenseSheet(context, r),
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: ThreadLoopColors.white,
+                        borderRadius: BorderRadius.circular(ThreadLoopRadii.md),
+                        border: Border.all(color: ThreadLoopColors.lineStrong),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(r.name,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700)),
+                              ),
+                              StatusChip(
+                                label: r.verificationStatus,
+                                tone: isApproved
+                                    ? StatusTone.ok
+                                    : isRejected
+                                        ? StatusTone.problem
+                                        : StatusTone.attention,
+                              ),
+                            ],
                           ),
-                        ),
-                        Spacer(),
-                        Icon(Icons.chevron_right,
-                            size: 18, color: ThreadLoopColors.muted),
-                      ],
+                          const SizedBox(height: 6),
+                          Text(
+                            'License No: ${r.licenseNo.isEmpty ? 'Not provided' : r.licenseNo}',
+                            style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 12,
+                                color: ThreadLoopColors.ink),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'PDF: ${r.licensePdfName.isEmpty ? 'None' : r.licensePdfName}',
+                            style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 11,
+                                color: ThreadLoopColors.muted),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Products: $rProducts',
+                            style: const TextStyle(
+                                color: ThreadLoopColors.muted, fontSize: 12),
+                          ),
+                          const SizedBox(height: 10),
+                          const Row(
+                            children: [
+                              Icon(Icons.picture_as_pdf_outlined,
+                                  size: 16, color: ThreadLoopColors.green700),
+                              SizedBox(width: 6),
+                              Text(
+                                'Tap to view PDF & Approve / Reject',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: ThreadLoopColors.green700,
+                                ),
+                              ),
+                              Spacer(),
+                              Icon(Icons.chevron_right,
+                                  size: 18, color: ThreadLoopColors.muted),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ],
-                ),
-              ),
-            ),
+                  ),
+                );
+              }),
             const SizedBox(height: 16),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -847,11 +866,10 @@ class _AdminVerifyAndRatesTab extends StatelessWidget {
     );
   }
 
-  void _openRecyclerLicenseSheet(BuildContext context) {
+  void _openRecyclerLicenseSheet(BuildContext context, RecyclerAccount r) {
     final store = ThreadLoopStore.instance;
-    final productsText = store.recyclerProductsMade
-        .map((p) => '${p.name} (₹${p.priceInr})')
-        .join(', ');
+    final productsText =
+        r.products.isEmpty ? 'Not listed' : r.products.join(', ');
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -871,7 +889,7 @@ class _AdminVerifyAndRatesTab extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    store.recyclerFactoryName,
+                    r.name,
                     style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
@@ -880,10 +898,10 @@ class _AdminVerifyAndRatesTab extends StatelessWidget {
                   ),
                 ),
                 StatusChip(
-                  label: store.recyclerVerificationStatus,
-                  tone: store.recyclerVerificationStatus == 'Approved'
+                  label: r.verificationStatus,
+                  tone: r.verificationStatus == 'Approved'
                       ? StatusTone.ok
-                      : store.recyclerVerificationStatus == 'Rejected'
+                      : r.verificationStatus == 'Rejected'
                           ? StatusTone.problem
                           : StatusTone.attention,
                 ),
@@ -891,7 +909,7 @@ class _AdminVerifyAndRatesTab extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'License No: ${store.recyclerLicenseNo}',
+              'License No: ${r.licenseNo.isEmpty ? 'Not provided' : r.licenseNo}',
               style: const TextStyle(
                 fontFamily: 'monospace',
                 fontSize: 13,
@@ -900,19 +918,19 @@ class _AdminVerifyAndRatesTab extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              'Address: ${store.recyclerFactoryAddress}',
+              'Address: ${r.address}',
               style:
                   const TextStyle(color: ThreadLoopColors.muted, fontSize: 13),
             ),
             const SizedBox(height: 4),
             Text(
-              'PDF File: ${store.recyclerLicensePdfName}',
+              'PDF File: ${r.licensePdfName.isEmpty ? 'None' : r.licensePdfName}',
               style:
                   const TextStyle(color: ThreadLoopColors.muted, fontSize: 13),
             ),
             const SizedBox(height: 4),
             Text(
-              'B2 Key: ${store.recyclerLicenseB2Key}',
+              'B2 Key: ${r.licenseB2Key}',
               style: const TextStyle(
                 fontFamily: 'monospace',
                 color: ThreadLoopColors.muted,
@@ -933,11 +951,13 @@ class _AdminVerifyAndRatesTab extends StatelessWidget {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => _InAppPdfViewerPage(
-                        title: store.recyclerLicensePdfName,
-                        pdfPath: store.recyclerLicensePdfPath,
-                        factoryName: store.recyclerFactoryName,
-                        licenseNo: store.recyclerLicenseNo,
-                        b2Key: store.recyclerLicenseB2Key,
+                        title: r.licensePdfName.isEmpty
+                            ? 'license.pdf'
+                            : r.licensePdfName,
+                        pdfPath: r.licensePdfPath,
+                        factoryName: r.name,
+                        licenseNo: r.licenseNo,
+                        b2Key: r.licenseB2Key,
                       ),
                     ),
                   );
@@ -958,11 +978,10 @@ class _AdminVerifyAndRatesTab extends StatelessWidget {
                     height: 48,
                     child: OutlinedButton(
                       onPressed: () {
-                        store.setRecyclerVerificationStatus('Rejected');
+                        store.setRecyclerVerificationStatusFor(r, 'Rejected');
                         Navigator.of(sCtx).pop();
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                              content: Text('Recycler license rejected')),
+                          SnackBar(content: Text('${r.name} rejected')),
                         );
                       },
                       style: OutlinedButton.styleFrom(
@@ -980,11 +999,10 @@ class _AdminVerifyAndRatesTab extends StatelessWidget {
                     height: 48,
                     child: FilledButton(
                       onPressed: () {
-                        store.setRecyclerVerificationStatus('Approved');
+                        store.setRecyclerVerificationStatusFor(r, 'Approved');
                         Navigator.of(sCtx).pop();
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                              content: Text('Recycler license approved')),
+                          SnackBar(content: Text('${r.name} approved')),
                         );
                       },
                       style: FilledButton.styleFrom(

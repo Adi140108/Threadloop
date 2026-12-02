@@ -69,6 +69,10 @@ service cloud.firestore {
       allow update: if isSignedIn() && (
         isAdmin() ||
         isCollector() ||
+        (isRecycler() &&
+          resource.data.status == 'pooled' &&
+          request.resource.data.status in ['dispatched', 'booked'] &&
+          request.resource.data.sellerId == resource.data.sellerId) ||
         (isManufacturer() &&
           resource.data.sellerId == request.auth.uid &&
           resource.data.status == 'booked' &&

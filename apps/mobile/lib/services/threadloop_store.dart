@@ -646,6 +646,16 @@ class ThreadLoopStore extends ChangeNotifier {
             ..addAll(snap.docs.map((doc) {
               final d = doc.data();
               final org = (d['orgName'] as String?)?.trim() ?? '';
+              final rawStatus =
+                  ((d['status'] as String?) ?? 'pending').toLowerCase();
+              final statusLabel = rawStatus == 'approved'
+                  ? 'Approved'
+                  : rawStatus == 'rejected'
+                      ? 'Rejected'
+                      : 'Pending';
+              final prods = ((d['products'] as List?) ?? const [])
+                  .map((e) => e.toString())
+                  .toList();
               return RecyclerAccount(
                 id: doc.id,
                 name: org.isNotEmpty
@@ -653,6 +663,11 @@ class ThreadLoopStore extends ChangeNotifier {
                     : ((d['name'] as String?) ?? 'Recycler'),
                 address: (d['address'] as String?) ?? '',
                 phone: (d['phone'] as String?) ?? '',
+                products: prods,
+                licenseNo: (d['licenseNo'] as String?) ?? '',
+                licensePdfName: (d['licensePdfName'] as String?) ?? '',
+                licenseB2Key: (d['licenseB2Key'] as String?) ?? '',
+                verificationStatus: statusLabel,
               );
             }));
           notifyListeners();
@@ -932,7 +947,13 @@ class ThreadLoopStore extends ChangeNotifier {
         if (ifscCode != null && ifscCode.trim().isNotEmpty)
           'ifscCode': ifscCode.trim().toUpperCase(),
         if (licenseNo != null) 'licenseNo': licenseNo.trim(),
+        if (licensePdfName != null) 'licensePdfName': licensePdfName,
         if (licenseB2Key != null) 'licenseB2Key': licenseB2Key,
+        if (role == AppRole.recycler && productsMade != null)
+          'products': productsMade
+              .where((e) => e.name.trim().isNotEmpty)
+              .map((e) => '${e.name.trim()} (₹${e.priceInr})')
+              .toList(),
         'status': (role == AppRole.recycler || role == AppRole.ngo)
             ? 'pending'
             : 'approved',
@@ -1504,13 +1525,17 @@ class ThreadLoopStore extends ChangeNotifier {
       pool.status = PoolStatus.waitingForDispatch;
       recyclerFreeCapacityKg =
           (recyclerFreeCapacityKg - pool.totalKg).clamp(0, recyclerCapacityKg);
-      for (final p in pickups.where((p) => pool.pickupIds.contains(p.id))) {
-        if (p.status != PickupStatus.pooled) continue;
-        p.status = PickupStatus.dispatched;
+      for (final pickupId in pool.pickupIds) {
+        for (final p in pickups.where((x) => x.id == pickupId)) {
+          if (p.status == PickupStatus.pooled) {
+            p.status = PickupStatus.dispatched;
+          }
+        }
         if (_firebaseReady && !_demoMode) {
-          FirebaseFirestore.instance.collection('pickups').doc(p.id).update({
-            'status': PickupStatus.dispatched.name,
-          });
+          FirebaseFirestore.instance
+              .collection('pickups')
+              .doc(pickupId)
+              .update({'status': PickupStatus.dispatched.name});
         }
       }
       _pushAdminNotification(
@@ -1521,14 +1546,17 @@ class ThreadLoopStore extends ChangeNotifier {
     } else {
       pool.status = PoolStatus.declined;
       // Release the pins so the admin can re-pool them.
-      for (final p in pickups.where((p) => pool.pickupIds.contains(p.id))) {
-        if (p.status != PickupStatus.pooled) continue;
-        p.status = PickupStatus.booked;
-        p.poolId = null;
-        p.collectorName = null;
-        p.collectorPhone = null;
+      for (final pickupId in pool.pickupIds) {
+        for (final p in pickups.where((x) => x.id == pickupId)) {
+          if (p.status == PickupStatus.pooled) {
+            p.status = PickupStatus.booked;
+            p.poolId = null;
+            p.collectorName = null;
+            p.collectorPhone = null;
+          }
+        }
         if (_firebaseReady && !_demoMode) {
-          FirebaseFirestore.instance.collection('pickups').doc(p.id).update({
+          FirebaseFirestore.instance.collection('pickups').doc(pickupId).update({
             'status': PickupStatus.booked.name,
             'poolId': FieldValue.delete(),
             'collectorName': FieldValue.delete(),
@@ -1856,6 +1884,24 @@ class ThreadLoopStore extends ChangeNotifier {
 
   void setRecyclerVerificationStatus(String status) {
     recyclerVerificationStatus = status;
+    notifyListeners();
+  }
+
+  void setRecyclerVerificationStatusFor(
+      RecyclerAccount recycler, String status) {
+    recycler.verificationStatus = status;
+    if (recycler.id == _userId) {
+      recyclerVerificationStatus = status;
+    }
+    if (_firebaseReady && !_demoMode) {
+      final db = FirebaseFirestore.instance;
+      db.collection('users').doc(recycler.id).set({
+        'status': status.toLowerCase(),
+      }, SetOptions(merge: true));
+      db.collection('recyclerProfiles').doc(recycler.id).set({
+        'verificationStatus': status.toLowerCase(),
+      }, SetOptions(merge: true));
+    }
     notifyListeners();
   }
 

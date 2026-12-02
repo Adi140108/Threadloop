@@ -170,6 +170,11 @@ class RecyclerAccount {
     required this.address,
     this.phone = '',
     this.products = const [],
+    this.licenseNo = '',
+    this.licensePdfName = '',
+    this.licenseB2Key = '',
+    this.licensePdfPath,
+    this.verificationStatus = 'Pending',
   });
 
   final String id;
@@ -177,6 +182,11 @@ class RecyclerAccount {
   final String address;
   final String phone;
   final List<String> products;
+  final String licenseNo;
+  final String licensePdfName;
+  final String licenseB2Key;
+  final String? licensePdfPath;
+  String verificationStatus;
 }
 
 /// Map pin colour for a pickup. Grey = unsorted, green = selected (both
